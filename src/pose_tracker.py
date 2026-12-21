@@ -225,7 +225,129 @@ class PoseTracker:
         self.min_visibility = min_visibility
         self.smooth_method = smooth_method
 
-    def _run_mediapipe(self, video_path: str | Path) -> Tuple[List[Dict[str, Tuple[float, float, float]]], float]:
+    def _ensure_pose_landmarker_model(self) -> Path:
+        """Download and cache the official MediaPipe PoseLandmarker .task bundle."""
+        import urllib.request
+
+        variant_map = {
+            0: (
+                "pose_landmarker_lite.task",
+                [
+                    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+                    "https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite/resolve/main/pose_landmarker_lite.task",
+                ],
+            ),
+            1: (
+                "pose_landmarker_full.task",
+                [
+                    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",
+                    "https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Full/resolve/main/pose_landmarker_full.task",
+                ],
+            ),
+            2: (
+                "pose_landmarker_heavy.task",
+                [
+                    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task",
+                    "https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Heavy/resolve/main/pose_landmarker_heavy.task",
+                ],
+            ),
+        }
+        filename, urls = variant_map.get(self.model_complexity, variant_map[2])
+        cache_dir = Path.home() / ".cache" / "hockey_motion_analyzer" / "models"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        model_path = cache_dir / filename
+
+        if model_path.is_file() and model_path.stat().st_size > 100_000:
+            return model_path
+
+        last_err: Optional[Exception] = None
+        for url in urls:
+            try:
+                tmp_path = model_path.with_suffix(".task.tmp")
+                urllib.request.urlretrieve(url, str(tmp_path))
+                if tmp_path.is_file() and tmp_path.stat().st_size > 100_000:
+                    tmp_path.replace(model_path)
+                    return model_path
+            except Exception as exc:
+                last_err = exc
+
+        raise RuntimeError(
+            f"Failed to download MediaPipe PoseLandmarker model ({filename}): {last_err}"
+        )
+
+    def _run_mediapipe_tasks(
+        self, video_path: str | Path
+    ) -> Tuple[List[Dict[str, Tuple[float, float, float]]], float]:
+        """Run 33-point pose estimation via MediaPipe Tasks API (mediapipe >= 0.10.30 / 1.x)."""
+        import cv2
+        import mediapipe as mp
+        from mediapipe.tasks import python as mp_python
+        from mediapipe.tasks.python import vision as mp_vision
+
+        model_path = self._ensure_pose_landmarker_model()
+
+        cap = cv2.VideoCapture(str(video_path))
+        if not cap.isOpened():
+            raise FileNotFoundError(f"Could not open video: {video_path}")
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 60.0)
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+        options = mp_vision.PoseLandmarkerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+            running_mode=mp_vision.RunningMode.VIDEO,
+            num_poses=1,
+            min_pose_detection_confidence=self.min_detection_confidence,
+            min_pose_presence_confidence=self.min_detection_confidence,
+            min_tracking_confidence=self.min_tracking_confidence,
+        )
+
+        raw_frames: List[Dict[str, Tuple[float, float, float]]] = []
+        frame_idx = 0
+        last_ts_ms = -1
+
+        with mp_vision.PoseLandmarker.create_from_options(options) as landmarker:
+            try:
+                while True:
+                    ok, frame_bgr = cap.read()
+                    if not ok:
+                        break
+                    rgb = np.ascontiguousarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+                    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+
+                    ts_ms = int(round(frame_idx * 1000.0 / max(fps, 1.0)))
+                    if ts_ms <= last_ts_ms:
+                        ts_ms = last_ts_ms + 1
+                    last_ts_ms = ts_ms
+
+                    res = landmarker.detect_for_video(mp_image, ts_ms)
+                    frame_dict: Dict[str, Tuple[float, float, float]] = {}
+                    if res.pose_landmarks and len(res.pose_landmarks) > 0:
+                        lms = res.pose_landmarks[0]
+                        for lm_idx, name in MEDIAPIPE_LANDMARK_MAP.items():
+                            if lm_idx < len(lms):
+                                lm = lms[lm_idx]
+                                vis = float(
+                                    lm.visibility
+                                    if getattr(lm, "visibility", None) is not None
+                                    else 1.0
+                                )
+                                frame_dict[name] = (
+                                    float(lm.x) * width,
+                                    float(lm.y) * height,
+                                    vis,
+                                )
+                    raw_frames.append(frame_dict)
+                    frame_idx += 1
+            finally:
+                cap.release()
+
+        return raw_frames, fps
+
+    def _run_mediapipe_legacy(
+        self, video_path: str | Path
+    ) -> Tuple[List[Dict[str, Tuple[float, float, float]]], float]:
+        """Fallback for legacy mediapipe <= 0.10.21 where mp.solutions.pose exists."""
         import cv2
         import mediapipe as mp
 
@@ -267,6 +389,29 @@ class PoseTracker:
                 cap.release()
 
         return raw_frames, fps
+
+    def _run_mediapipe(
+        self, video_path: str | Path
+    ) -> Tuple[List[Dict[str, Tuple[float, float, float]]], float]:
+        # Prefer modern Tasks API (required for mediapipe >= 0.10.30 / 1.x)
+        try:
+            from mediapipe.tasks.python import vision as mp_vision
+
+            if hasattr(mp_vision, "PoseLandmarker"):
+                return self._run_mediapipe_tasks(video_path)
+        except ImportError:
+            pass
+
+        import mediapipe as mp
+
+        if hasattr(mp, "solutions") and hasattr(mp.solutions, "pose"):
+            return self._run_mediapipe_legacy(video_path)
+
+        raise RuntimeError(
+            "Installed mediapipe package provides neither Tasks API "
+            "(mediapipe.tasks.python.vision.PoseLandmarker) nor legacy mp.solutions.pose. "
+            "Please run `pip install -U mediapipe`."
+        )
 
     def _run_rtmpose(self, video_path: str | Path) -> Tuple[List[Dict[str, Tuple[float, float, float]]], float]:
         """Optional high-accuracy RTMPose WholeBody backend for bulky ice hockey gear."""

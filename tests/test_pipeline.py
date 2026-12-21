@@ -193,3 +193,90 @@ def test_yaml_configs_load_cleanly():
         cfg = load_rules_yaml(REPO_ROOT / "configs" / name)
         assert "technique" in cfg
         assert isinstance(cfg.get("checks"), dict) and len(cfg["checks"]) >= 4
+
+
+def test_pose_tracker_mediapipe_tasks_api_without_solutions(monkeypatch, tmp_path):
+    """Ensure PoseTracker works on mediapipe >= 0.10.30 / 1.x where mp.solutions is absent."""
+    import sys
+    import types
+    from src.pose_tracker import PoseTracker
+
+    # Fake OpenCV module returning 3 RGB frames
+    class FakeCap:
+        def __init__(self, _path):
+            self._idx = 0
+
+        def isOpened(self):
+            return True
+
+        def get(self, prop):
+            return {1: 60.0, 2: 640, 3: 480}.get(prop, 60.0)
+
+        def read(self):
+            if self._idx >= 3:
+                return False, None
+            self._idx += 1
+            return True, np.zeros((480, 640, 3), dtype=np.uint8)
+
+        def release(self):
+            pass
+
+    fake_cv2 = types.SimpleNamespace(
+        VideoCapture=FakeCap,
+        CAP_PROP_FPS=1,
+        CAP_PROP_FRAME_WIDTH=2,
+        CAP_PROP_FRAME_HEIGHT=3,
+        COLOR_BGR2RGB=4,
+        cvtColor=lambda img, _code: img,
+    )
+
+    # Fake MediaPipe Tasks API (intentionally NO `solutions` attribute)
+    seen_timestamps = []
+
+    class FakeLandmarker:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def detect_for_video(self, _img, ts_ms):
+            seen_timestamps.append(ts_ms)
+            lms = [types.SimpleNamespace(x=0.5, y=0.5, visibility=0.95) for _ in range(33)]
+            return types.SimpleNamespace(pose_landmarks=[lms])
+
+    fake_vision = types.SimpleNamespace(
+        RunningMode=types.SimpleNamespace(VIDEO="VIDEO"),
+        PoseLandmarkerOptions=lambda **kwargs: kwargs,
+        PoseLandmarker=types.SimpleNamespace(create_from_options=lambda _opts: FakeLandmarker()),
+    )
+    fake_tasks_python = types.SimpleNamespace(
+        BaseOptions=lambda **kwargs: kwargs,
+        vision=fake_vision,
+    )
+    fake_tasks = types.SimpleNamespace(python=fake_tasks_python)
+    fake_mp = types.SimpleNamespace(
+        ImageFormat=types.SimpleNamespace(SRGB="SRGB"),
+        Image=lambda **kwargs: kwargs,
+        tasks=fake_tasks,
+    )
+
+    monkeypatch.setitem(sys.modules, "cv2", fake_cv2)
+    monkeypatch.setitem(sys.modules, "mediapipe", fake_mp)
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks", fake_tasks)
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks.python", fake_tasks_python)
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks.python.vision", fake_vision)
+
+    dummy_model = tmp_path / "pose_landmarker_heavy.task"
+    dummy_model.write_bytes(b"0" * 200_000)
+
+    tracker = PoseTracker(backend="mediapipe", smooth_method="kalman")
+    monkeypatch.setattr(tracker, "_ensure_pose_landmarker_model", lambda: dummy_model)
+
+    out = tracker.run(tmp_path / "dummy.mp4")
+    assert out["frame_count"] == 3
+    assert len(seen_timestamps) == 3
+    assert seen_timestamps[0] < seen_timestamps[1] < seen_timestamps[2]
+    assert math.isclose(out["frames"][0]["nose"][0], 320.0, abs_tol=1.0)
+    assert math.isclose(out["frames"][0]["nose"][1], 240.0, abs_tol=1.0)
+
