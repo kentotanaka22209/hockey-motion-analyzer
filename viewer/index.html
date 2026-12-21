@@ -1,0 +1,2963 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Hockey &amp; Inline Motion Analyzer — 動作比較ビューア</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e2433'/%3E%3Cpath d='M6 23h11c3 0 5-2 5.7-5L26 6' fill='none' stroke='%2322d3ee' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='18' r='3' fill='%234ade80'/%3E%3C/svg%3E" />
+  <meta name="description" content="アイスホッケー・インラインスケートの練習動画とColab解析JSONをプロお手本とDTW同期比較できるオフライン対応単体HTMLビューア。" />
+  <style>
+    :root {
+      --bg-base: #0b0f14;
+      --bg-surface: #121821;
+      --bg-elevated: #18202c;
+      --bg-input: #0e131b;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --mine: #22d3ee;
+      --mine-dim: rgba(34, 211, 238, 0.16);
+      --pro: #fb923c;
+      --pro-dim: rgba(251, 146, 60, 0.16);
+      --puck: #4ade80;
+      --puck-dim: rgba(74, 222, 128, 0.16);
+
+      --ok: #34d399;
+      --ok-bg: rgba(52, 211, 153, 0.12);
+      --warn: #fbbf24;
+      --warn-bg: rgba(251, 191, 36, 0.12);
+      --crit: #f87171;
+      --crit-bg: rgba(248, 113, 113, 0.14);
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    button, select, input {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+      font-family: var(--font-mono);
+    }
+
+    /* App Shell */
+    .app-shell {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #0e2433 0%, #163042 100%);
+      border: 1px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      background: #222d3d;
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .btn:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: #0e7490;
+      border-color: #0891b2;
+      color: #f8fafc;
+    }
+
+    .btn-primary:hover {
+      background: #0891b2;
+      border-color: #22d3ee;
+    }
+
+    .btn-sm {
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+
+    .select-control {
+      background: var(--bg-input);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      font-size: 12.5px;
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+
+    /* File Loader Bar */
+    .loader-bar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      padding: 12px 20px;
+      background: #0d121a;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .drop-slot {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: var(--radius-md);
+      border: 1px dashed var(--border-strong);
+      background: var(--bg-surface);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+      min-height: 52px;
+    }
+
+    .drop-slot:hover,
+    .drop-slot.dragover {
+      border-color: var(--mine);
+      background: rgba(34, 211, 238, 0.06);
+    }
+
+    .drop-slot.loaded {
+      border-style: solid;
+      border-color: rgba(255, 255, 255, 0.16);
+    }
+
+    .drop-slot input[type="file"] {
+      display: none;
+    }
+
+    .slot-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .slot-dot.mine { background: var(--mine); }
+    .slot-dot.pro { background: var(--pro); }
+
+    .slot-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .slot-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .slot-value {
+      display: block;
+      font-size: 12.5px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .slot-clear {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 4px;
+      font-size: 14px;
+      line-height: 1;
+      border-radius: 4px;
+    }
+
+    .slot-clear:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    /* Main Workspace Grid */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 16px;
+      padding: 16px 20px 20px;
+      max-width: 1760px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .left-column {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .right-column {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    /* Panels */
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.015);
+      flex-wrap: wrap;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Segmented Tabs */
+    .segmented {
+      display: inline-flex;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .segmented button {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .segmented button.active {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Layer Toggles */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .chip-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-input);
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .chip-toggle.on {
+      border-color: var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+
+    .chip-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+
+    /* Main Stage */
+    .stage-container {
+      position: relative;
+      background: #080b10;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      min-height: 360px;
+      max-height: 540px;
+      display: flex;
+    }
+
+    .stage-view {
+      width: 100%;
+      height: 100%;
+      display: none;
+    }
+
+    .stage-view.active {
+      display: flex;
+    }
+
+    .stage-overlay-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Side-by-Side & Split Stage */
+    .dual-stage {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2px;
+      background: #05070a;
+    }
+
+    .media-pane {
+      position: relative;
+      background: #080b10;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .media-pane video,
+    .media-pane canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .pane-badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 4;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: rgba(11, 15, 20, 0.82);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      font-weight: 700;
+      backdrop-filter: blur(6px);
+    }
+
+    .hud-readout {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(11, 15, 20, 0.82);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+      min-width: 158px;
+    }
+
+    .hud-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      color: var(--text-secondary);
+    }
+
+    .hud-row strong {
+      color: var(--text-primary);
+    }
+
+    .head-pill {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      z-index: 4;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: rgba(11, 15, 20, 0.86);
+      border: 1px solid var(--border-subtle);
+      display: none;
+    }
+
+    .head-pill.visible { display: inline-flex; align-items: center; gap: 6px; }
+    .head-pill.up { color: var(--ok); }
+    .head-pill.down { color: var(--crit); }
+
+    /* Transport Controls */
+    .transport {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .scrubber-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      height: 26px;
+    }
+
+    .scrubber-markers {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      pointer-events: none;
+    }
+
+    .marker-pin {
+      position: absolute;
+      top: 1px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      transform: translateX(-50%);
+    }
+
+    .marker-pin.warn { background: var(--warn); }
+    .marker-pin.critical { background: var(--crit); }
+
+    input[type="range"].timeline {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: #232d3c;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].timeline::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: var(--mine);
+      border: 2px solid #0b0f14;
+      cursor: pointer;
+      box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.3);
+    }
+
+    .transport-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .transport-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .timecode {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      padding: 0 6px;
+    }
+
+    .timecode strong { color: var(--text-primary); }
+
+    .offset-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .offset-box input[type="range"] {
+      width: 96px;
+      accent-color: var(--pro);
+    }
+
+    /* Chart Panel */
+    .chart-body {
+      padding: 10px 14px 14px;
+    }
+
+    .chart-canvas-wrap {
+      position: relative;
+      height: 190px;
+      width: 100%;
+      background: #0a0e14;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+
+    #metric-chart {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .legend-items {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-swatch {
+      width: 14px;
+      height: 3px;
+      border-radius: 2px;
+    }
+
+    /* Summary KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      padding: 12px 14px;
+    }
+
+    .kpi-cell {
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 10px 11px;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-bottom: 3px;
+    }
+
+    .kpi-val {
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--text-primary);
+      line-height: 1.2;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .kpi-sub .pro-ref { color: var(--pro); }
+
+    /* Feedback List */
+    .feedback-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 14px;
+      max-height: 460px;
+      overflow-y: auto;
+    }
+
+    .diff-item {
+      text-align: left;
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--ok);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .diff-item:hover {
+      background: var(--bg-elevated);
+      border-color: var(--border-strong);
+    }
+
+    .diff-item.warn { border-left-color: var(--warn); }
+    .diff-item.critical { border-left-color: var(--crit); }
+    .diff-item.ok { border-left-color: var(--ok); }
+
+    .diff-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    .diff-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.critical { background: var(--crit-bg); color: var(--crit); }
+
+    .diff-msg {
+      font-size: 12.5px;
+      color: #cbd5e1;
+      line-height: 1.45;
+      margin-bottom: 7px;
+    }
+
+    .diff-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .jump-link {
+      color: var(--mine);
+      font-weight: 600;
+    }
+
+    /* Clip Meta Strip */
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 0 14px 12px;
+    }
+
+    .meta-tag {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 7, 11, 0.78);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 640px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .modal-body {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-height: 75vh;
+      overflow-y: auto;
+    }
+
+    .guide-block {
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+
+    .guide-block h3 {
+      font-size: 13px;
+      margin-bottom: 6px;
+      color: var(--text-primary);
+    }
+
+    .guide-block ul {
+      padding-left: 18px;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .colab-links {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      padding: 10px 14px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      pointer-events: none;
+      z-index: 200;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Global Drop Overlay */
+    .global-drop-hint {
+      position: fixed;
+      inset: 12px;
+      border: 2px dashed var(--mine);
+      border-radius: var(--radius-lg);
+      background: rgba(11, 15, 20, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 150;
+      pointer-events: none;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--mine);
+    }
+
+    .global-drop-hint.visible { display: flex; }
+
+    /* Responsive Breakpoints (iPad & Mobile) */
+    @media (max-width: 1120px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+      .loader-bar {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .kpi-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 680px) {
+      .topbar { padding: 10px 14px; }
+      .loader-bar { grid-template-columns: 1fr; padding: 10px 14px; }
+      .workspace { padding: 12px 14px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stage-container { aspect-ratio: 4 / 3; min-height: 280px; }
+      .dual-stage { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      .colab-links { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M4 18L13 18C15.5 18 17 16.5 17.5 14L20 4" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="8" cy="14" r="2.3" fill="#4ade80"/>
+            <path d="M4 7L9 11" stroke="#fb923c" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Hockey &amp; Inline Motion Analyzer</h1>
+          <div class="brand-sub">
+            <span>氷上・インライン動作比較ビューア</span>
+            <span>·</span>
+            <span>オフライン単体HTML動作</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <label for="demo-select" style="font-size:12px;color:var(--text-secondary);">サンプル読込:</label>
+        <select id="demo-select" class="select-control" aria-label="デモデータ切替">
+          <option value="handling">デモ: ハンドリング（正面・インライン）</option>
+          <option value="stride">デモ: フォワードストライド（横・インライン）</option>
+          <option value="crossover">デモ: クロスオーバー（正面・インライン）</option>
+        </select>
+        <button id="btn-guide" class="btn btn-primary" type="button">Colab解析・撮影ガイド</button>
+        <button id="btn-download-html" class="btn" type="button" title="オフライン用に単体HTMLファイルを保存">オフライン保存</button>
+      </div>
+    </header>
+
+    <!-- File Loading Bar -->
+    <section class="loader-bar" aria-label="ファイル読み込みバー">
+      <label class="drop-slot" id="slot-mine-video" data-slot="mine-video">
+        <span class="slot-dot mine"></span>
+        <span class="slot-info">
+          <span class="slot-label">1. 自分の動画 (任意)</span>
+          <span class="slot-value" id="label-mine-video">MP4 / MOV をドロップまたは選択</span>
+        </span>
+        <button class="slot-clear" data-clear="mine-video" type="button" title="クリア" hidden>&times;</button>
+        <input type="file" id="input-mine-video" accept="video/*" />
+      </label>
+
+      <label class="drop-slot loaded" id="slot-mine-json" data-slot="mine-json">
+        <span class="slot-dot mine"></span>
+        <span class="slot-info">
+          <span class="slot-label">2. 自分の解析 JSON</span>
+          <span class="slot-value" id="label-mine-json">デモデータ読込中</span>
+        </span>
+        <input type="file" id="input-mine-json" accept=".json,application/json" />
+      </label>
+
+      <label class="drop-slot loaded" id="slot-pro-json" data-slot="pro-json">
+        <span class="slot-dot pro"></span>
+        <span class="slot-info">
+          <span class="slot-label">3. プロお手本 JSON</span>
+          <span class="slot-value" id="label-pro-json">内蔵プロテンプレート</span>
+        </span>
+        <input type="file" id="input-pro-json" accept=".json,application/json" />
+      </label>
+
+      <label class="drop-slot" id="slot-pro-video" data-slot="pro-video">
+        <span class="slot-dot pro"></span>
+        <span class="slot-info">
+          <span class="slot-label">4. プロ動画 (任意)</span>
+          <span class="slot-value" id="label-pro-video">Side-by-Side用 MP4 / MOV</span>
+        </span>
+        <button class="slot-clear" data-clear="pro-video" type="button" title="クリア" hidden>&times;</button>
+        <input type="file" id="input-pro-video" accept="video/*" />
+      </label>
+    </section>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Left Column: Stage + Chart -->
+      <div class="left-column">
+        <!-- Main Stage Panel -->
+        <section class="panel" aria-label="比較メインステージ">
+          <div class="panel-header">
+            <div class="segmented" role="tablist" aria-label="表示モード切替">
+              <button type="button" class="active" data-mode="overlay" id="mode-overlay">Overlay 骨格比較</button>
+              <button type="button" data-mode="sidebyside" id="mode-sidebyside">Side-by-Side 同期</button>
+              <button type="button" data-mode="split" id="mode-split">動画 + Overlay</button>
+            </div>
+
+            <div class="toggle-row">
+              <button type="button" class="chip-toggle on" data-layer="mine"><span class="chip-dot" style="background:var(--mine)"></span>自分</button>
+              <button type="button" class="chip-toggle on" data-layer="pro"><span class="chip-dot" style="background:var(--pro)"></span>プロ</button>
+              <button type="button" class="chip-toggle on" data-layer="stick"><span class="chip-dot" style="background:#cbd5e1"></span>スティック</button>
+              <button type="button" class="chip-toggle on" data-layer="trail"><span class="chip-dot" style="background:var(--puck)"></span>パック軌跡</button>
+              <button type="button" class="chip-toggle on" data-layer="angles">角度ラベル</button>
+              <button type="button" class="chip-toggle" data-layer="mirrorMine">左右反転</button>
+            </div>
+          </div>
+
+          <!-- Stage Viewport -->
+          <div class="stage-container" id="stage-container">
+            <!-- Mode 1: Pelvis-Normalized Overlay -->
+            <div class="stage-view active" id="view-overlay">
+              <canvas class="stage-overlay-canvas" id="canvas-overlay"></canvas>
+              <div class="pane-badge">
+                <span style="color:var(--mine);">● 自分</span>
+                <span style="color:var(--text-muted);">vs</span>
+                <span style="color:var(--pro);">● プロ</span>
+                <span style="color:var(--text-muted);font-weight:500;">(骨盤原点・体幹長正規化)</span>
+              </div>
+              <div class="hud-readout tabular" id="stage-hud">
+                <div class="hud-row"><span>膝角 L/R</span><strong id="hud-knee">-- / --</strong></div>
+                <div class="hud-row"><span>プロ膝角</span><strong id="hud-pro-knee" style="color:var(--pro)">--</strong></div>
+                <div class="hud-row"><span>上体前傾</span><strong id="hud-lean">--</strong></div>
+                <div class="hud-row"><span>すね傾き</span><strong id="hud-shin">--</strong></div>
+                <div class="hud-row"><span>パック X</span><strong id="hud-puck" style="color:var(--puck)">--</strong></div>
+              </div>
+              <div class="head-pill" id="head-status-pill">HEAD UP</div>
+            </div>
+
+            <!-- Mode 2: Side-by-Side Sync -->
+            <div class="stage-view" id="view-sidebyside">
+              <div class="dual-stage">
+                <div class="media-pane">
+                  <span class="pane-badge" style="color:var(--mine);">自分 <span id="sbs-mine-frame" class="tabular" style="color:var(--text-secondary)">F0</span></span>
+                  <video id="video-mine-sbs" playsinline muted preload="auto" hidden></video>
+                  <canvas id="canvas-mine-sbs"></canvas>
+                </div>
+                <div class="media-pane">
+                  <span class="pane-badge" style="color:var(--pro);">プロお手本 <span id="sbs-pro-frame" class="tabular" style="color:var(--text-secondary)">F0</span></span>
+                  <video id="video-pro-sbs" playsinline muted preload="auto" hidden></video>
+                  <canvas id="canvas-pro-sbs"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mode 3: Split (Mine Video + Normalized Overlay) -->
+            <div class="stage-view" id="view-split">
+              <div class="dual-stage">
+                <div class="media-pane">
+                  <span class="pane-badge" style="color:var(--mine);">自分の動画 / 骨格</span>
+                  <video id="video-mine-split" playsinline muted preload="auto" hidden></video>
+                  <canvas id="canvas-mine-split"></canvas>
+                </div>
+                <div class="media-pane">
+                  <span class="pane-badge"><span style="color:var(--mine);">自分</span> vs <span style="color:var(--pro);">プロ</span> Overlay</span>
+                  <canvas id="canvas-overlay-split"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Transport Bar -->
+          <div class="transport">
+            <div class="scrubber-wrap">
+              <div class="scrubber-markers" id="scrubber-markers"></div>
+              <input type="range" class="timeline" id="frame-slider" min="0" max="239" value="0" aria-label="フレーム位置" />
+            </div>
+
+            <div class="transport-row">
+              <div class="transport-group">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-play">▶ 再生</button>
+                <button type="button" class="btn btn-sm" id="btn-prev10" title="10フレーム戻る (Shift+←)">-10f</button>
+                <button type="button" class="btn btn-sm" id="btn-prev1" title="1フレーム戻る (←)">◀ -1f</button>
+                <button type="button" class="btn btn-sm" id="btn-next1" title="1フレーム進む (→)">+1f ▶</button>
+                <button type="button" class="btn btn-sm" id="btn-next10" title="10フレーム進む (Shift+→)">+10f</button>
+                <span class="timecode tabular"><strong id="tc-frame">0</strong> / <span id="tc-total">240</span>f · <span id="tc-sec">0.00s</span></span>
+              </div>
+
+              <div class="transport-group">
+                <div class="segmented" aria-label="再生速度">
+                  <button type="button" data-speed="0.1">0.1x</button>
+                  <button type="button" data-speed="0.25">0.25x</button>
+                  <button type="button" data-speed="0.5" class="active">0.5x</button>
+                  <button type="button" data-speed="1">1.0x</button>
+                </div>
+
+                <button type="button" class="chip-toggle on" id="btn-dtw-sync" title="DTW自動時間同期のON/OFF">DTW同期</button>
+
+                <div class="offset-box" title="プロ動画との手動オフセット微調整">
+                  <span>ズレ調整</span>
+                  <input type="range" id="offset-slider" min="-60" max="60" value="0" />
+                  <span class="tabular" id="offset-value" style="min-width:34px;text-align:right;color:var(--pro)">0f</span>
+                  <button type="button" class="slot-clear" id="btn-offset-reset" title="0にリセット">↺</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Time-Series Telemetry Graph Panel -->
+        <section class="panel" aria-label="時系列メトリクスグラフ">
+          <div class="panel-header">
+            <div class="panel-title">時系列グラフ（クリック／ドラッグでフレーム移動）</div>
+            <div class="segmented" id="chart-tabs" role="tablist">
+              <button type="button" class="active" data-metric="knee">膝屈曲角</button>
+              <button type="button" data-metric="puck_x">パックX軌道</button>
+              <button type="button" data-metric="torso_lean">上体前傾角</button>
+              <button type="button" data-metric="shin">すね傾き</button>
+              <button type="button" data-metric="hand_spacing">ハンド幅</button>
+              <button type="button" data-metric="head_pitch">ルックアップ</button>
+            </div>
+          </div>
+          <div class="chart-body">
+            <div class="chart-canvas-wrap">
+              <canvas id="metric-chart"></canvas>
+            </div>
+            <div class="chart-legend">
+              <div class="legend-items">
+                <span class="legend-item"><span class="legend-swatch" style="background:var(--mine)"></span>自分</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:var(--pro);border-top:2px dashed var(--pro);height:0;"></span>プロ（DTW同期）</span>
+                <span class="legend-item" id="legend-extra" style="display:none;"><span class="legend-swatch" style="background:rgba(248,113,113,0.45);height:10px;"></span>下向き区間</span>
+              </div>
+              <div class="tabular" id="chart-cursor-readout">現在値: --</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Summary KPIs & Coaching Feedback -->
+      <aside class="right-column">
+        <!-- Summary KPI Panel -->
+        <section class="panel" aria-label="計測サマリー">
+          <div class="panel-header">
+            <div class="panel-title">メトリクスサマリー</div>
+            <span id="clip-badge" class="badge ok">インライン</span>
+          </div>
+          <div class="kpi-grid" id="kpi-grid"></div>
+          <div class="meta-strip" id="meta-strip"></div>
+        </section>
+
+        <!-- Differential Feedback Panel -->
+        <section class="panel" aria-label="プロ差分フィードバック">
+          <div class="panel-header">
+            <div class="panel-title">差分フィードバック</div>
+            <span class="tabular" id="diff-count" style="font-size:11.5px;color:var(--text-secondary)">0 項目</span>
+          </div>
+          <div class="feedback-list" id="feedback-list"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Colab & Shooting Guide Modal -->
+  <div class="modal-backdrop" id="guide-modal" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="guide-modal-title" style="font-size:15px;font-weight:700;">Google Colab 無料版での解析 &amp; 撮影ガイドライン</h2>
+        <button type="button" class="btn btn-sm" id="btn-close-guide">閉じる</button>
+      </div>
+      <div class="modal-body">
+        <div class="colab-links">
+          <a class="btn btn-primary" target="_blank" rel="noopener"
+             href="https://colab.research.google.com/github/kentotanaka22209/hockey-motion-analyzer/blob/main/notebooks/01_analyze_clip.ipynb">
+            ▶ 自分の動画を解析 (Colab)
+          </a>
+          <a class="btn" target="_blank" rel="noopener"
+             href="https://colab.research.google.com/github/kentotanaka22209/hockey-motion-analyzer/blob/main/notebooks/02_build_pro_template.ipynb">
+            ★ プロお手本を作成 (Colab)
+          </a>
+        </div>
+
+        <div class="guide-block">
+          <h3>ワークフロー（完全無料・T4 GPU）</h3>
+          <ul>
+            <li>1. iPhone（60〜120fps）で10〜20秒のクリップを撮影し、Google Drive へアップロード</li>
+            <li>2. 上の「自分の動画を解析 (Colab)」を開き、ランタイムを T4 GPU にして上から実行</li>
+            <li>3. 1フレーム目で対象スケーターIDとスティック＆パック最大5点をクリック指定</li>
+            <li>4. 出力された <code>*_analysis.json</code> と元動画をこのページにドラッグ＆ドロップして比較！</li>
+          </ul>
+        </div>
+
+        <div class="guide-block">
+          <h3>精度を高める撮影ルール</h3>
+          <ul>
+            <li><strong>フレームレート:</strong> 60fps以上（iPhoneのスロー120fps推奨、切り返しブレ防止）</li>
+            <li><strong>横（サジタル面）:</strong> フォワードストライドの膝屈曲角・上体前傾角・ストライド伸展</li>
+            <li><strong>正面／背面（フロンタル面）:</strong> ハンドリング（幅・ルックアップ・ハンドスペース）、エッジワーク、クロスオーバー</li>
+            <li><strong>環境:</strong> 屋外インラインは強い逆光や濃い影を避け、三脚や地面置きでカメラを固定</li>
+            <li><strong>クリップ長:</strong> 1動作あたり10〜20秒（Colab無料枠で数分以内に完了）</li>
+          </ul>
+        </div>
+
+        <div class="guide-block">
+          <h3>キーボードショートカット</h3>
+          <ul>
+            <li><code>Space</code>: 再生 / 一時停止 · <code>← / →</code>: 1フレームコマ送り · <code>Shift + ← / →</code>: 10フレーム移動</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="global-drop-hint" id="global-drop-hint">動画 (.mp4 / .mov) または 解析JSON (.json) をドロップして読み込み</div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* ============================================================
+         1. Skeleton Topology & Built-in Biomechanics Demo Generator
+         ============================================================ */
+      const SKELETON_EDGES = [
+        ["l_shoulder", "r_shoulder"],
+        ["l_shoulder", "l_hip"],
+        ["r_shoulder", "r_hip"],
+        ["l_hip", "r_hip"],
+        ["l_shoulder", "l_elbow"],
+        ["l_elbow", "l_wrist"],
+        ["r_shoulder", "r_elbow"],
+        ["r_elbow", "r_wrist"],
+        ["l_hip", "l_knee"],
+        ["l_knee", "l_ankle"],
+        ["l_ankle", "l_foot"],
+        ["l_ankle", "l_heel"],
+        ["r_hip", "r_knee"],
+        ["r_knee", "r_ankle"],
+        ["r_ankle", "r_foot"],
+        ["r_ankle", "r_heel"],
+        ["l_ear", "l_eye"],
+        ["l_eye", "nose"],
+        ["nose", "r_eye"],
+        ["r_eye", "r_ear"],
+      ];
+
+      const STICK_EDGES = [
+        ["stick_top", "stick_mid"],
+        ["stick_mid", "blade_heel"],
+        ["blade_heel", "blade_toe"],
+      ];
+
+      function solve2DKnee(hip, ankle, thigh, shin, bendDirX) {
+        let dx = ankle[0] - hip[0];
+        let dy = ankle[1] - hip[1];
+        let dist = Math.max(1e-4, Math.hypot(dx, dy));
+        const maxR = thigh + shin - 1e-3;
+        if (dist > maxR) {
+          dx *= maxR / dist;
+          dy *= maxR / dist;
+          dist = maxR;
+        }
+        const cosA = Math.max(-1, Math.min(1, (thigh * thigh + dist * dist - shin * shin) / (2 * thigh * dist)));
+        const a = Math.acos(cosA);
+        const base = Math.atan2(dy, dx);
+        const c1 = [hip[0] + thigh * Math.cos(base + a), hip[1] + thigh * Math.sin(base + a)];
+        const c2 = [hip[0] + thigh * Math.cos(base - a), hip[1] + thigh * Math.sin(base - a)];
+        return (c1[0] - hip[0]) * bendDirX >= (c2[0] - hip[0]) * bendDirX ? c1 : c2;
+      }
+
+      function angle3(a, b, c) {
+        if (!a || !b || !c) return null;
+        const v1 = [a[0] - b[0], a[1] - b[1]];
+        const v2 = [c[0] - b[0], c[1] - b[1]];
+        const n1 = Math.hypot(v1[0], v1[1]);
+        const n2 = Math.hypot(v2[0], v2[1]);
+        if (n1 < 1e-6 || n2 < 1e-6) return null;
+        const cos = Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2)));
+        return (Math.acos(cos) * 180) / Math.PI;
+      }
+
+      function angleVertical(origin, target) {
+        if (!origin || !target) return null;
+        const vx = target[0] - origin[0];
+        const vy = target[1] - origin[1];
+        const n = Math.hypot(vx, vy);
+        if (n < 1e-6) return null;
+        const cos = Math.max(-1, Math.min(1, -vy / n));
+        return (Math.acos(cos) * 180) / Math.PI;
+      }
+
+      function headPitchDeg(pose) {
+        if (!pose.nose || !pose.l_ear || !pose.r_ear) return null;
+        const earMidY = 0.5 * (pose.l_ear[1] + pose.r_ear[1]);
+        const earW = Math.hypot(pose.l_ear[0] - pose.r_ear[0], pose.l_ear[1] - pose.r_ear[1]);
+        const scale = Math.max(0.20, earW * 0.95);
+        const ratio = Math.max(-1, Math.min(1, (pose.nose[1] - earMidY) / scale));
+        return (Math.asin(ratio) * 180) / Math.PI;
+      }
+
+      function buildDemoPair(kind) {
+        const N = 240;
+        const fps = 60;
+
+        function generateStickhandling(isPro) {
+          const frames = [];
+          const kneeDepth = isPro ? 1.0 : 0.55;
+          const puckAmp = isPro ? 1.12 : 0.80;
+          const freq = isPro ? 1.45 : 1.18;
+          const handScale = isPro ? 1.05 : 0.90;
+          const downSegs = isPro ? [[90, 98]] : [[40, 82], [148, 178]];
+          const thigh = 0.775, shin = 0.775;
+
+          let kneeSum = 0, kneeCnt = 0, upCnt = 0, handSum = 0;
+          let puckXs = [];
+          const hipYs = [];
+
+          for (let i = 0; i < N; i++) {
+            const t = i / fps;
+            const ph = 2 * Math.PI * freq * t;
+            const osc = Math.sin(ph);
+            const osc2 = Math.sin(ph * 0.5);
+            const sway = 0.085 * osc;
+            const bounce = (isPro ? 0.012 : 0.033) * Math.sin(2 * ph);
+            hipYs.push(bounce);
+
+            const l_hip = [-0.194, 0];
+            const r_hip = [0.194, 0];
+            const shY = -(0.94 + 0.04 * (1 - kneeDepth));
+            const l_shoulder = [sway - 0.327, shY + 0.024 * osc];
+            const r_shoulder = [sway + 0.327, shY - 0.024 * osc];
+
+            const stanceHalf = 0.339 + 0.061 * kneeDepth;
+            const ankleY = isPro ? 1.20 : 1.345;
+            const l_ankle = [-stanceHalf - 0.109 * osc, ankleY];
+            const r_ankle = [stanceHalf - 0.109 * osc, ankleY];
+            const l_knee = solve2DKnee(l_hip, l_ankle, thigh, shin, -1);
+            const r_knee = solve2DKnee(r_hip, r_ankle, thigh, shin, 1);
+
+            const l_foot = [l_ankle[0] - 0.06, l_ankle[1] + 0.12];
+            const r_foot = [r_ankle[0] + 0.06, r_ankle[1] + 0.12];
+            const l_heel = [l_ankle[0] + 0.024, l_ankle[1] + 0.095];
+            const r_heel = [r_ankle[0] - 0.024, r_ankle[1] + 0.095];
+
+            const isDown = downSegs.some(([a, b]) => i >= a && i <= b);
+            const headY = shY - 0.35;
+            const l_ear = [sway - 0.109, headY - 0.024];
+            const r_ear = [sway + 0.109, headY - 0.024];
+            const l_eye = [sway - 0.055, headY - (isDown ? -0.036 : 0.06)];
+            const r_eye = [sway + 0.055, headY - (isDown ? -0.036 : 0.06)];
+            const nose = [sway + 0.03 * osc, headY + (isDown ? 0.145 : 0.012)];
+
+            const puckX = (0.678 * puckAmp) * osc + 0.06 * osc2 - 0.109 * osc;
+            const puckY = ankleY + 0.11 + 0.036 * Math.cos(ph);
+            const l_wrist = [-0.376 * handScale + 0.182 * osc, -0.273 - 0.073 * Math.cos(ph)];
+            const r_wrist = [0.273 * handScale + 0.255 * osc, 0.073 + 0.048 * osc];
+            const l_elbow = [0.5 * (l_shoulder[0] + l_wrist[0]) - 0.158, 0.5 * (l_shoulder[1] + l_wrist[1]) + 0.097];
+            const r_elbow = [0.5 * (r_shoulder[0] + r_wrist[0]) + 0.133, 0.5 * (r_shoulder[1] + r_wrist[1]) + 0.085];
+
+            const blade_heel = [puckX - 0.048 * osc, puckY - 0.024];
+            const blade_toe = [blade_heel[0] + 0.206, blade_heel[1] + 0.03];
+            const stick_top = [l_wrist[0] - 0.048, l_wrist[1] - 0.073];
+            const stick_mid = [0.5 * (stick_top[0] + blade_heel[0]), 0.5 * (stick_top[1] + blade_heel[1])];
+
+            const pose_norm = {
+              nose, l_eye, r_eye, l_ear, r_ear,
+              l_shoulder, r_shoulder, l_elbow, r_elbow, l_wrist, r_wrist,
+              l_hip, r_hip, l_knee, r_knee, l_ankle, r_ankle, l_heel, r_heel, l_foot, r_foot
+            };
+            const tracks_norm = { stick_top, stick_mid, blade_heel, blade_toe, puck: [puckX, puckY] };
+
+            const lka = angle3(l_hip, l_knee, l_ankle);
+            const rka = angle3(r_hip, r_knee, r_ankle);
+            const lean = angleVertical([0, 0], [sway, shY]);
+            const shinA = 0.5 * (angleVertical(l_ankle, l_knee) + angleVertical(r_ankle, r_knee));
+            const pitch = headPitchDeg(pose_norm);
+            const hDown = pitch > 22;
+            const hSpace = Math.hypot(l_wrist[0] - r_wrist[0], l_wrist[1] - r_wrist[1]);
+
+            kneeSum += 0.5 * (lka + rka); kneeCnt++;
+            if (!hDown) upCnt++;
+            handSum += hSpace;
+            puckXs.push(puckX);
+
+            frames.push({
+              t: +(i / fps).toFixed(4),
+              crop_box: [340, 140, 940, 740],
+              pose_norm,
+              tracks_norm,
+              metrics: {
+                l_knee_angle: +lka.toFixed(1),
+                r_knee_angle: +rka.toFixed(1),
+                torso_lean_deg: +lean.toFixed(1),
+                shin_angle_deg: +shinA.toFixed(1),
+                head_pitch_deg: +pitch.toFixed(1),
+                head_down: hDown,
+                hand_spacing: +hSpace.toFixed(3),
+                puck_x: +puckX.toFixed(4),
+              }
+            });
+          }
+
+          const sortedP = [...puckXs].sort((a, b) => a - b);
+          const puckZone = (sortedP[Math.floor(N * 0.98)] - sortedP[Math.floor(N * 0.02)]) / 0.654;
+          const meanY = hipYs.reduce((s, v) => s + v, 0) / N;
+          const hipStd = Math.sqrt(hipYs.reduce((s, v) => s + (v - meanY) ** 2, 0) / N);
+
+          return {
+            meta: {
+              clip_id: isPro ? "pro_handling_front_01" : "20261221_inline_handling_01",
+              surface: isPro ? "ice" : "inline",
+              technique: "stickhandling",
+              camera_angle: "front",
+              handedness: "right",
+              fps,
+              frame_count: N,
+              scale_unit: "torso_length",
+              label: isPro ? "プロお手本：スティックハンドリング（正面）" : "デモ：インライン ハンドリング（正面）"
+            },
+            frames,
+            summary: {
+              avg_knee_angle: +(kneeSum / kneeCnt).toFixed(1),
+              avg_torso_lean_deg: 3.3,
+              hip_vertical_std: +hipStd.toFixed(4),
+              look_up_ratio: +(upCnt / N).toFixed(3),
+              avg_hand_spacing: +(handSum / N).toFixed(3),
+              puck_zone_width: +puckZone.toFixed(2),
+              dribble_hz: isPro ? 2.9 : 2.36,
+            }
+          };
+        }
+
+        function generateStride(isPro) {
+          const frames = [];
+          const leanDeg = isPro ? 38 : 24;
+          const leanRad = (leanDeg * Math.PI) / 180;
+          const kneeLowY = isPro ? 1.02 : 1.24;
+          const bounceAmp = isPro ? 0.018 : 0.078;
+          const freq = isPro ? 1.25 : 1.10;
+          const asym = isPro ? 0.98 : 0.82;
+          const thigh = 0.775, shin = 0.775;
+
+          let kneeSum = 0, shinSum = 0;
+          const hipYs = [];
+
+          for (let i = 0; i < N; i++) {
+            const t = i / fps;
+            const ph = 2 * Math.PI * freq * t;
+            const bounce = bounceAmp * Math.sin(2 * ph);
+            hipYs.push(bounce);
+
+            const shX = Math.sin(leanRad);
+            const shY = -Math.cos(leanRad);
+            const l_hip = [-0.036, 0], r_hip = [0.036, 0];
+            const l_shoulder = [shX - 0.048, shY - 0.018];
+            const r_shoulder = [shX + 0.048, shY + 0.018];
+
+            const lp = Math.sin(ph);
+            const rp = Math.sin(ph + Math.PI) * asym;
+            const l_ankle = [-0.697 * Math.max(0, lp) + 0.273 * Math.max(0, -lp), kneeLowY - 0.15 * Math.max(0, -lp)];
+            const r_ankle = [-0.697 * Math.max(0, rp) + 0.273 * Math.max(0, -rp), kneeLowY - 0.15 * Math.max(0, -rp)];
+            const l_knee = solve2DKnee(l_hip, l_ankle, thigh, shin, 1);
+            const r_knee = solve2DKnee(r_hip, r_ankle, thigh, shin, 1);
+
+            const l_foot = [l_ankle[0] + 0.145, l_ankle[1] + 0.095];
+            const r_foot = [r_ankle[0] + 0.145, r_ankle[1] + 0.095];
+            const l_heel = [l_ankle[0] - 0.06, l_ankle[1] + 0.095];
+            const r_heel = [r_ankle[0] - 0.06, r_ankle[1] + 0.095];
+
+            const hx = shX + 0.17, hy = shY - 0.267;
+            const nose = [hx + 0.109, hy + 0.012];
+            const l_eye = [hx + 0.06, hy - 0.036], r_eye = [hx + 0.072, hy - 0.036];
+            const l_ear = [hx - 0.036, hy - 0.012], r_ear = [hx - 0.024, hy - 0.012];
+
+            const arm = 0.17 * Math.sin(ph);
+            const l_wrist = [shX + 0.33 + arm, shY + 0.436];
+            const r_wrist = [shX + 0.636 - 0.5 * arm, shY + 0.618];
+            const l_elbow = [shX + 0.09 + 0.5 * arm, shY + 0.315];
+            const r_elbow = [shX + 0.29 - 0.3 * arm, shY + 0.376];
+
+            const stick_top = [l_wrist[0] - 0.06, l_wrist[1] - 0.085];
+            const blade_heel = [shX + 1.08, kneeLowY + 0.085];
+            const blade_toe = [blade_heel[0] + 0.218, blade_heel[1] + 0.012];
+            const stick_mid = [0.5 * (stick_top[0] + blade_heel[0]), 0.5 * (stick_top[1] + blade_heel[1])];
+
+            const lka = angle3(l_hip, l_knee, l_ankle);
+            const rka = angle3(r_hip, r_knee, r_ankle);
+            const shinA = 0.5 * (angleVertical(l_ankle, l_knee) + angleVertical(r_ankle, r_knee));
+            kneeSum += 0.5 * (lka + rka);
+            shinSum += shinA;
+
+            frames.push({
+              t: +(i / fps).toFixed(4),
+              crop_box: [260, 120, 920, 780],
+              pose_norm: {
+                nose, l_eye, r_eye, l_ear, r_ear,
+                l_shoulder, r_shoulder, l_elbow, r_elbow, l_wrist, r_wrist,
+                l_hip, r_hip, l_knee, r_knee, l_ankle, r_ankle, l_heel, r_heel, l_foot, r_foot
+              },
+              tracks_norm: { stick_top, stick_mid, blade_heel, blade_toe },
+              metrics: {
+                l_knee_angle: +lka.toFixed(1),
+                r_knee_angle: +rka.toFixed(1),
+                torso_lean_deg: +leanDeg.toFixed(1),
+                shin_angle_deg: +shinA.toFixed(1),
+                head_pitch_deg: 6.0,
+                head_down: false,
+                hand_spacing: +Math.hypot(l_wrist[0] - r_wrist[0], l_wrist[1] - r_wrist[1]).toFixed(3),
+              }
+            });
+          }
+          const meanY = hipYs.reduce((s, v) => s + v, 0) / N;
+          const hipStd = Math.sqrt(hipYs.reduce((s, v) => s + (v - meanY) ** 2, 0) / N);
+          return {
+            meta: {
+              clip_id: isPro ? "pro_stride_side_01" : "20261221_inline_stride_01",
+              surface: isPro ? "ice" : "inline",
+              technique: "forward_stride",
+              camera_angle: "side",
+              handedness: "right",
+              fps,
+              frame_count: N,
+              scale_unit: "torso_length",
+              label: isPro ? "プロお手本：フォワードストライド（横）" : "デモ：インライン フォワードストライド（横）"
+            },
+            frames,
+            summary: {
+              avg_knee_angle: +(kneeSum / N).toFixed(1),
+              avg_torso_lean_deg: leanDeg,
+              hip_vertical_std: +hipStd.toFixed(4),
+              stride_symmetry_pct: isPro ? 98.4 : 84.2,
+              avg_shin_angle_deg: +(shinSum / N).toFixed(1),
+              look_up_ratio: 1.0,
+            }
+          };
+        }
+
+        function generateCrossover(isPro) {
+          const frames = [];
+          const edgeTilt = isPro ? 1.15 : 0.62;
+          const kneeLowY = isPro ? 1.06 : 1.24;
+          const bounceAmp = isPro ? 0.015 : 0.062;
+          const freq = isPro ? 1.18 : 1.02;
+          const thigh = 0.775, shin = 0.775;
+
+          let kneeSum = 0, shinSum = 0;
+          const hipYs = [];
+
+          for (let i = 0; i < N; i++) {
+            const t = i / fps;
+            const ph = 2 * Math.PI * freq * t;
+            const s = Math.sin(ph);
+            const bounce = bounceAmp * Math.sin(2 * ph);
+            hipYs.push(bounce);
+
+            const tiltX = -0.28 * edgeTilt;
+            const shX = tiltX * 0.55;
+            const shY = -0.94;
+            const l_hip = [-0.194, 0], r_hip = [0.194, 0];
+            const l_shoulder = [shX - 0.327, shY - 0.036];
+            const r_shoulder = [shX + 0.327, shY + 0.036];
+
+            const cross = 0.41 * s;
+            const l_ankle = [0.35 * edgeTilt - 0.21 + cross * 0.5, kneeLowY];
+            const r_ankle = [0.35 * edgeTilt + 0.21 - cross, kneeLowY - 0.085 * Math.max(0, s)];
+            const l_knee = solve2DKnee(l_hip, l_ankle, thigh, shin, -1);
+            const r_knee = solve2DKnee(r_hip, r_ankle, thigh, shin, -1);
+
+            const l_foot = [l_ankle[0] - 0.05, l_ankle[1] + 0.12];
+            const r_foot = [r_ankle[0] - 0.05, r_ankle[1] + 0.12];
+            const l_heel = [l_ankle[0] + 0.04, l_ankle[1] + 0.095];
+            const r_heel = [r_ankle[0] + 0.04, r_ankle[1] + 0.095];
+
+            const headY = shY - 0.34;
+            const nose = [shX - 0.036, headY + 0.012];
+            const l_eye = [shX - 0.085, headY - 0.048], r_eye = [shX + 0.024, headY - 0.048];
+            const l_ear = [shX - 0.133, headY - 0.018], r_ear = [shX + 0.085, headY - 0.018];
+
+            const l_wrist = [l_shoulder[0] - 0.17, -0.11];
+            const r_wrist = [r_shoulder[0] - 0.05, 0.13];
+            const l_elbow = [l_shoulder[0] - 0.19, shY + 0.33];
+            const r_elbow = [r_shoulder[0] + 0.11, shY + 0.35];
+
+            const stick_top = [l_wrist[0] - 0.05, l_wrist[1] - 0.07];
+            const blade_heel = [0.47, kneeLowY + 0.07];
+            const blade_toe = [blade_heel[0] + 0.19, blade_heel[1] + 0.024];
+            const stick_mid = [0.5 * (stick_top[0] + blade_heel[0]), 0.5 * (stick_top[1] + blade_heel[1])];
+
+            const lka = angle3(l_hip, l_knee, l_ankle);
+            const rka = angle3(r_hip, r_knee, r_ankle);
+            const shinA = 0.5 * (angleVertical(l_ankle, l_knee) + angleVertical(r_ankle, r_knee));
+            const lean = angleVertical([0, 0], [shX, shY]);
+            kneeSum += 0.5 * (lka + rka);
+            shinSum += shinA;
+
+            frames.push({
+              t: +(i / fps).toFixed(4),
+              crop_box: [320, 120, 960, 760],
+              pose_norm: {
+                nose, l_eye, r_eye, l_ear, r_ear,
+                l_shoulder, r_shoulder, l_elbow, r_elbow, l_wrist, r_wrist,
+                l_hip, r_hip, l_knee, r_knee, l_ankle, r_ankle, l_heel, r_heel, l_foot, r_foot
+              },
+              tracks_norm: { stick_top, stick_mid, blade_heel, blade_toe },
+              metrics: {
+                l_knee_angle: +lka.toFixed(1),
+                r_knee_angle: +rka.toFixed(1),
+                torso_lean_deg: +lean.toFixed(1),
+                shin_angle_deg: +shinA.toFixed(1),
+                head_pitch_deg: 7.0,
+                head_down: false,
+                hand_spacing: +Math.hypot(l_wrist[0] - r_wrist[0], l_wrist[1] - r_wrist[1]).toFixed(3),
+              }
+            });
+          }
+          const meanY = hipYs.reduce((s, v) => s + v, 0) / N;
+          const hipStd = Math.sqrt(hipYs.reduce((s, v) => s + (v - meanY) ** 2, 0) / N);
+          return {
+            meta: {
+              clip_id: isPro ? "pro_crossover_front_01" : "20261221_inline_crossover_01",
+              surface: isPro ? "ice" : "inline",
+              technique: "crossover",
+              camera_angle: "front",
+              handedness: "right",
+              fps,
+              frame_count: N,
+              scale_unit: "torso_length",
+              label: isPro ? "プロお手本：クロスオーバー（正面）" : "デモ：インライン クロスオーバー（正面）"
+            },
+            frames,
+            summary: {
+              avg_knee_angle: +(kneeSum / N).toFixed(1),
+              avg_shin_angle_deg: +(shinSum / N).toFixed(1),
+              hip_vertical_std: +hipStd.toFixed(4),
+              stride_symmetry_pct: isPro ? 96.2 : 83.5,
+              look_up_ratio: 0.96,
+            }
+          };
+        }
+
+        let mine, pro;
+        if (kind === "stride") {
+          pro = generateStride(true);
+          mine = generateStride(false);
+        } else if (kind === "crossover") {
+          pro = generateCrossover(true);
+          mine = generateCrossover(false);
+        } else {
+          pro = generateStickhandling(true);
+          mine = generateStickhandling(false);
+        }
+
+        mine.comparison = computeClientComparison(mine, pro);
+        return { mine, pro };
+      }
+
+      /* ============================================================
+         2. Client-side DTW & Coaching Diagnostics (when swapping Pro JSON)
+         ============================================================ */
+      function computeClientDTW(mineFrames, proFrames, technique) {
+        const n = mineFrames.length;
+        const m = proFrames.length;
+        if (!n || !m) return [];
+
+        const getSeries = (frames) => {
+          const usePuck = technique === "stickhandling" && frames.some(f => f.tracks_norm && f.tracks_norm.puck);
+          const raw = frames.map(f => {
+            if (usePuck && f.tracks_norm && f.tracks_norm.puck) return f.tracks_norm.puck[0];
+            const lk = f.metrics?.l_knee_angle;
+            const rk = f.metrics?.r_knee_angle;
+            return (lk != null && rk != null) ? 0.5 * (lk + rk) : (lk ?? rk ?? 0);
+          });
+          const mean = raw.reduce((s, v) => s + v, 0) / raw.length;
+          const std = Math.sqrt(raw.reduce((s, v) => s + (v - mean) ** 2, 0) / raw.length) || 1;
+          return raw.map(v => (v - mean) / std);
+        };
+
+        const A = getSeries(mineFrames);
+        const B = getSeries(proFrames);
+        const band = Math.max(Math.abs(n - m) + 6, Math.round(Math.max(n, m) * 0.25));
+        const INF = 1e15;
+        const dp = Array.from({ length: n + 1 }, () => new Float64Array(m + 1).fill(INF));
+        dp[0][0] = 0;
+
+        for (let i = 1; i <= n; i++) {
+          const jc = Math.round(((i - 1) * (m - 1)) / Math.max(1, n - 1)) + 1;
+          const js = Math.max(1, jc - band);
+          const je = Math.min(m, jc + band);
+          for (let j = js; j <= je; j++) {
+            const cost = Math.abs(A[i - 1] - B[j - 1]);
+            dp[i][j] = cost + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+          }
+        }
+
+        const buckets = Array.from({ length: n }, () => []);
+        let i = n, j = m;
+        if (!Number.isFinite(dp[n][m])) {
+          return Array.from({ length: n }, (_, k) => Math.round((k * (m - 1)) / Math.max(1, n - 1)));
+        }
+        while (i > 0 && j > 0) {
+          buckets[i - 1].push(j - 1);
+          const dDiag = dp[i - 1][j - 1];
+          const dUp = dp[i - 1][j];
+          const dLeft = dp[i][j - 1];
+          if (dDiag <= dUp && dDiag <= dLeft) { i--; j--; }
+          else if (dUp <= dLeft) { i--; }
+          else { j--; }
+        }
+        let last = 0;
+        return buckets.map(b => {
+          if (b.length) {
+            b.sort((x, y) => x - y);
+            last = b[Math.floor(b.length / 2)];
+          }
+          return last;
+        });
+      }
+
+      function computeClientComparison(mine, pro) {
+        const tech = mine.meta?.technique || "stickhandling";
+        const align = pro ? computeClientDTW(mine.frames, pro.frames, tech) : mine.frames.map((_, i) => i);
+        const ms = mine.summary || {};
+        const ps = pro?.summary || {};
+        const diffs = [];
+
+        const findKneePeak = () => {
+          let best = 0, maxV = -1e9;
+          mine.frames.forEach((f, idx) => {
+            const v = 0.5 * ((f.metrics?.l_knee_angle ?? 0) + (f.metrics?.r_knee_angle ?? 0));
+            if (v > maxV) { maxV = v; best = idx; }
+          });
+          return best;
+        };
+
+        const findDownMid = () => {
+          let bS = 0, bL = 0, cS = 0, cL = 0;
+          mine.frames.forEach((f, idx) => {
+            if (f.metrics?.head_down) {
+              if (cL === 0) cS = idx;
+              cL++;
+              if (cL > bL) { bL = cL; bS = cS; }
+            } else cL = 0;
+          });
+          return bL > 0 ? bS + Math.floor(bL / 2) : 0;
+        };
+
+        if (ms.avg_knee_angle != null && ps.avg_knee_angle != null) {
+          const d = ms.avg_knee_angle - ps.avg_knee_angle;
+          const sev = d > 18 ? "critical" : d > 10 ? "warn" : "ok";
+          diffs.push({
+            metric: "avg_knee_angle",
+            label: "膝屈曲角（平均）",
+            mine: ms.avg_knee_angle,
+            pro: ps.avg_knee_angle,
+            delta: +d.toFixed(1),
+            severity: sev,
+            message: sev === "ok"
+              ? `膝の曲げはプロに近く良好です（${ms.avg_knee_angle.toFixed(1)}° / プロ ${ps.avg_knee_angle.toFixed(1)}°）`
+              : `プロより膝の曲げが約${Math.abs(d).toFixed(1)}°浅い（自分 ${ms.avg_knee_angle.toFixed(1)}° / プロ ${ps.avg_knee_angle.toFixed(1)}°）。腰を落として低いスタンスを維持`,
+            worst_frame: findKneePeak(),
+          });
+        }
+
+        if (tech === "stickhandling") {
+          if (ms.look_up_ratio != null) {
+            const pct = Math.round(ms.look_up_ratio * 100);
+            const sev = ms.look_up_ratio < 0.60 ? "critical" : ms.look_up_ratio < 0.80 ? "warn" : "ok";
+            diffs.push({
+              metric: "look_up_ratio",
+              label: "ルックアップ率",
+              mine: ms.look_up_ratio,
+              pro: ps.look_up_ratio ?? 0.90,
+              delta: +(ms.look_up_ratio - 0.80).toFixed(3),
+              severity: sev,
+              message: sev === "ok"
+                ? `ルックアップ率が${pct}%と高く、広い視野を保てています`
+                : `ルックアップ率が${pct}%（目標80%以上）。周辺視野でパックを感じ下を見る時間を減らす`,
+              worst_frame: findDownMid(),
+            });
+          }
+          if (ms.puck_zone_width != null && ps.puck_zone_width != null) {
+            const ratio = ms.puck_zone_width / Math.max(0.1, ps.puck_zone_width);
+            const sev = ratio < 0.68 ? "critical" : ratio < 0.82 ? "warn" : "ok";
+            diffs.push({
+              metric: "puck_zone_width",
+              label: "コントロールゾーン幅",
+              mine: ms.puck_zone_width,
+              pro: ps.puck_zone_width,
+              delta: +(ms.puck_zone_width - ps.puck_zone_width).toFixed(2),
+              severity: sev,
+              message: sev === "ok"
+                ? `パック可動域は十分に広いです（${ms.puck_zone_width.toFixed(2)} / プロ ${ps.puck_zone_width.toFixed(2)}）`
+                : `パックの可動域がプロの${Math.round(ratio * 100)}%（自分 ${ms.puck_zone_width.toFixed(2)} / プロ ${ps.puck_zone_width.toFixed(2)}）。トップハンド主導でもう少し広く運ぶ`,
+              worst_frame: Math.floor(mine.frames.length * 0.25),
+            });
+          }
+          if (ms.dribble_hz != null && ps.dribble_hz != null) {
+            const ratio = ms.dribble_hz / Math.max(0.1, ps.dribble_hz);
+            const sev = ratio < 0.72 ? "warn" : "ok";
+            diffs.push({
+              metric: "dribble_hz",
+              label: "切り返しテンポ (Hz)",
+              mine: ms.dribble_hz,
+              pro: ps.dribble_hz,
+              delta: +(ms.dribble_hz - ps.dribble_hz).toFixed(2),
+              severity: sev,
+              message: sev === "ok"
+                ? `切り返しテンポは良好です（${ms.dribble_hz.toFixed(2)}Hz / プロ ${ps.dribble_hz.toFixed(2)}Hz）`
+                : `切り返しテンポがプロの${Math.round(ratio * 100)}%（${ms.dribble_hz.toFixed(2)}Hz）。手首の回内・回外を素早く`,
+              worst_frame: Math.floor(mine.frames.length * 0.5),
+            });
+          }
+        } else {
+          if (tech === "forward_stride" && ms.avg_torso_lean_deg != null && ps.avg_torso_lean_deg != null) {
+            const d = ms.avg_torso_lean_deg - ps.avg_torso_lean_deg;
+            const sev = Math.abs(d) > 14 ? "critical" : Math.abs(d) > 8 ? "warn" : "ok";
+            diffs.push({
+              metric: "avg_torso_lean_deg",
+              label: "上体前傾角",
+              mine: ms.avg_torso_lean_deg,
+              pro: ps.avg_torso_lean_deg,
+              delta: +d.toFixed(1),
+              severity: sev,
+              message: sev === "ok"
+                ? `上体前傾角はプロと一致しています（${ms.avg_torso_lean_deg.toFixed(1)}°）`
+                : `上体がプロより${Math.abs(d).toFixed(1)}°起きている（自分 ${ms.avg_torso_lean_deg.toFixed(1)}° / プロ ${ps.avg_torso_lean_deg.toFixed(1)}°）。股関節から前傾`,
+              worst_frame: Math.floor(mine.frames.length * 0.3),
+            });
+          }
+          if (ms.avg_shin_angle_deg != null && ps.avg_shin_angle_deg != null) {
+            const d = ms.avg_shin_angle_deg - ps.avg_shin_angle_deg;
+            const sev = d < -12 ? "critical" : d < -7 ? "warn" : "ok";
+            diffs.push({
+              metric: "avg_shin_angle_deg",
+              label: "すねの傾き（エッジ角）",
+              mine: ms.avg_shin_angle_deg,
+              pro: ps.avg_shin_angle_deg,
+              delta: +d.toFixed(1),
+              severity: sev,
+              message: sev === "ok"
+                ? `すねの傾き・エッジ角はシャープです（${ms.avg_shin_angle_deg.toFixed(1)}°）`
+                : `エッジ・すねの傾きがプロより${Math.abs(d).toFixed(1)}°浅い（自分 ${ms.avg_shin_angle_deg.toFixed(1)}° / プロ ${ps.avg_shin_angle_deg.toFixed(1)}°）`,
+              worst_frame: Math.floor(mine.frames.length * 0.4),
+            });
+          }
+          if (ms.hip_vertical_std != null) {
+            const sev = ms.hip_vertical_std > 0.075 ? "critical" : ms.hip_vertical_std > 0.052 ? "warn" : "ok";
+            diffs.push({
+              metric: "hip_vertical_std",
+              label: "重心上下動（ホッピング）",
+              mine: ms.hip_vertical_std,
+              pro: ps.hip_vertical_std ?? 0.02,
+              delta: +(ms.hip_vertical_std - 0.052).toFixed(4),
+              severity: sev,
+              message: sev === "ok"
+                ? `重心の上下ブレが少なく安定した滑走です（${ms.hip_vertical_std.toFixed(3)}）`
+                : `重心の上下動が大きい（${ms.hip_vertical_std.toFixed(3)}、目標0.052以下）。腰の高さを一定に保って推進`,
+              worst_frame: Math.floor(mine.frames.length * 0.6),
+            });
+          }
+          if (ms.stride_symmetry_pct != null) {
+            const sev = ms.stride_symmetry_pct < 78 ? "critical" : ms.stride_symmetry_pct < 88 ? "warn" : "ok";
+            diffs.push({
+              metric: "stride_symmetry_pct",
+              label: "左右対称性",
+              mine: ms.stride_symmetry_pct,
+              pro: ps.stride_symmetry_pct ?? 98,
+              delta: +(ms.stride_symmetry_pct - 88).toFixed(1),
+              severity: sev,
+              message: sev === "ok"
+                ? `左右のストライドバランスは良好です（${ms.stride_symmetry_pct.toFixed(1)}%）`
+                : `左右バランスに偏りあり（${ms.stride_symmetry_pct.toFixed(1)}%、目標88%以上）。弱い側の蹴り切りを意識`,
+              worst_frame: Math.floor(mine.frames.length * 0.72),
+            });
+          }
+        }
+
+        const order = { critical: 0, warn: 1, ok: 2 };
+        diffs.sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
+        return {
+          pro_template_id: pro?.meta?.clip_id || null,
+          dtw_align_map: align,
+          diffs,
+        };
+      }
+
+      /* ============================================================
+         3. Application State & DOM References
+         ============================================================ */
+      const state = {
+        mineData: null,
+        proData: null,
+        mineVideoUrl: null,
+        proVideoUrl: null,
+        mode: "overlay", // overlay | sidebyside | split
+        chartMetric: "knee",
+        frame: 0,
+        playing: false,
+        speed: 0.5,
+        dtwSync: true,
+        manualOffset: 0,
+        layers: {
+          mine: true,
+          pro: true,
+          stick: true,
+          trail: true,
+          angles: true,
+          mirrorMine: false,
+        },
+        lastTickMs: 0,
+        frameAccum: 0,
+      };
+
+      const el = {
+        demoSelect: document.getElementById("demo-select"),
+        frameSlider: document.getElementById("frame-slider"),
+        scrubberMarkers: document.getElementById("scrubber-markers"),
+        btnPlay: document.getElementById("btn-play"),
+        tcFrame: document.getElementById("tc-frame"),
+        tcTotal: document.getElementById("tc-total"),
+        tcSec: document.getElementById("tc-sec"),
+        btnDtwSync: document.getElementById("btn-dtw-sync"),
+        offsetSlider: document.getElementById("offset-slider"),
+        offsetValue: document.getElementById("offset-value"),
+        btnOffsetReset: document.getElementById("btn-offset-reset"),
+
+        canvasOverlay: document.getElementById("canvas-overlay"),
+        canvasMineSbs: document.getElementById("canvas-mine-sbs"),
+        canvasProSbs: document.getElementById("canvas-pro-sbs"),
+        canvasMineSplit: document.getElementById("canvas-mine-split"),
+        canvasOverlaySplit: document.getElementById("canvas-overlay-split"),
+        videoMineSbs: document.getElementById("video-mine-sbs"),
+        videoProSbs: document.getElementById("video-pro-sbs"),
+        videoMineSplit: document.getElementById("video-mine-split"),
+        sbsMineFrame: document.getElementById("sbs-mine-frame"),
+        sbsProFrame: document.getElementById("sbs-pro-frame"),
+
+        hudKnee: document.getElementById("hud-knee"),
+        hudProKnee: document.getElementById("hud-pro-knee"),
+        hudLean: document.getElementById("hud-lean"),
+        hudShin: document.getElementById("hud-shin"),
+        hudPuck: document.getElementById("hud-puck"),
+        headPill: document.getElementById("head-status-pill"),
+
+        chartCanvas: document.getElementById("metric-chart"),
+        chartReadout: document.getElementById("chart-cursor-readout"),
+        legendExtra: document.getElementById("legend-extra"),
+
+        kpiGrid: document.getElementById("kpi-grid"),
+        metaStrip: document.getElementById("meta-strip"),
+        clipBadge: document.getElementById("clip-badge"),
+        feedbackList: document.getElementById("feedback-list"),
+        diffCount: document.getElementById("diff-count"),
+
+        labelMineVideo: document.getElementById("label-mine-video"),
+        labelMineJson: document.getElementById("label-mine-json"),
+        labelProJson: document.getElementById("label-pro-json"),
+        labelProVideo: document.getElementById("label-pro-video"),
+
+        guideModal: document.getElementById("guide-modal"),
+        toast: document.getElementById("toast"),
+        dropHint: document.getElementById("global-drop-hint"),
+      };
+
+      function showToast(msg) {
+        el.toast.textContent = msg;
+        el.toast.classList.add("show");
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.toast.classList.remove("show"), 2600);
+      }
+
+      /* ============================================================
+         4. Helper: Frame Index Sync & Coordinate Mapping
+         ============================================================ */
+      function getTotalFrames() {
+        return state.mineData?.frames?.length || 1;
+      }
+
+      function getFps() {
+        return state.mineData?.meta?.fps || 60;
+      }
+
+      function getProFrameIndex(myIdx) {
+        if (!state.proData?.frames?.length) return 0;
+        const proLen = state.proData.frames.length;
+        const align = state.mineData?.comparison?.dtw_align_map;
+        let baseIdx;
+        if (state.dtwSync && align && align.length > myIdx) {
+          baseIdx = align[myIdx];
+        } else {
+          const myLen = Math.max(1, getTotalFrames() - 1);
+          baseIdx = Math.round((myIdx / myLen) * (proLen - 1));
+        }
+        return Math.max(0, Math.min(proLen - 1, baseIdx + state.manualOffset));
+      }
+
+      function resizeCanvasToDisplay(canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(1, Math.round(rect.width * dpr));
+        const h = Math.max(1, Math.round(rect.height * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { ctx, w: rect.width, h: rect.height };
+      }
+
+      /* ============================================================
+         5. Canvas 2D Skeleton, Stick & Puck Trail Renderer
+         ============================================================ */
+      function drawNormalizedStage(canvas, opts) {
+        const { ctx, w, h } = resizeCanvasToDisplay(canvas);
+        ctx.clearRect(0, 0, w, h);
+
+        // Subtle studio backdrop radial gradient
+        const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+        grad.addColorStop(0, "#101722");
+        grad.addColorStop(1, "#070a0f");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        const cx = w * 0.5;
+        const cy = h * 0.47;
+        const unitPx = Math.min(w, h) * 0.255;
+
+        // Clean biomechanical reference axes (pelvis origin & ground line)
+        ctx.save();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        // Horizontal pelvis line (y = 0)
+        ctx.beginPath();
+        ctx.moveTo(w * 0.08, cy);
+        ctx.lineTo(w * 0.92, cy);
+        ctx.stroke();
+        // Vertical center axis (x = 0)
+        ctx.beginPath();
+        ctx.moveTo(cx, h * 0.08);
+        ctx.lineTo(cx, h * 0.92);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Floor reference around y = +1.45 torso_lengths
+        const floorY = cy + 1.48 * unitPx;
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+        ctx.beginPath();
+        ctx.moveTo(w * 0.12, floorY);
+        ctx.lineTo(w * 0.88, floorY);
+        ctx.stroke();
+
+        // Pelvis origin crosshair
+        ctx.fillStyle = "rgba(255,255,255,0.28)";
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        const toXY = (pt, mirror) => [
+          cx + (mirror ? -pt[0] : pt[0]) * unitPx,
+          cy + pt[1] * unitPx,
+        ];
+
+        function drawPuckTrail(frames, endIdx, color, mirror) {
+          if (!state.layers.trail || !frames || !frames.length) return;
+          const start = Math.max(0, endIdx - 42);
+          ctx.save();
+          for (let k = start + 1; k <= endIdx; k++) {
+            const p0 = frames[k - 1]?.tracks_norm?.puck;
+            const p1 = frames[k]?.tracks_norm?.puck;
+            if (!p0 || !p1) continue;
+            const alpha = ((k - start) / Math.max(1, endIdx - start)) * 0.85;
+            const [x0, y0] = toXY(p0, mirror);
+            const [x1, y1] = toXY(p1, mirror);
+            ctx.strokeStyle = color.replace("ALPHA", alpha.toFixed(2));
+            ctx.lineWidth = 1.5 + alpha * 2.5;
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        function drawFigure(frame, color, alpha, mirror, isMine) {
+          if (!frame) return;
+          const pose = frame.pose_norm || {};
+          const tracks = frame.tracks_norm || {};
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+
+          // Draw stick
+          if (state.layers.stick && tracks) {
+            ctx.strokeStyle = isMine ? "#e2e8f0" : "rgba(251, 146, 60, 0.72)";
+            ctx.lineWidth = isMine ? 3.5 : 2.6;
+            ctx.lineCap = "round";
+            for (const [a, b] of STICK_EDGES) {
+              if (tracks[a] && tracks[b]) {
+                const [x1, y1] = toXY(tracks[a], mirror);
+                const [x2, y2] = toXY(tracks[b], mirror);
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+              }
+            }
+          }
+
+          // Draw skeleton bones
+          ctx.strokeStyle = color;
+          ctx.lineWidth = isMine ? 3.2 : 2.4;
+          ctx.lineCap = "round";
+          if (!isMine) ctx.setLineDash([6, 4]);
+          for (const [a, b] of SKELETON_EDGES) {
+            if (pose[a] && pose[b]) {
+              const [x1, y1] = toXY(pose[a], mirror);
+              const [x2, y2] = toXY(pose[b], mirror);
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+              ctx.stroke();
+            }
+          }
+          ctx.setLineDash([]);
+
+          // Head circle approximation
+          if (pose.nose && pose.l_ear && pose.r_ear) {
+            const [nx, ny] = toXY(pose.nose, mirror);
+            const ex = 0.5 * (pose.l_ear[0] + pose.r_ear[0]);
+            const ey = 0.5 * (pose.l_ear[1] + pose.r_ear[1]);
+            const [hx, hy] = toXY([ex, ey], mirror);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = isMine ? 2.2 : 1.6;
+            ctx.beginPath();
+            ctx.arc(hx, hy, unitPx * 0.145, 0, Math.PI * 2);
+            ctx.stroke();
+            // Gaze pointer
+            ctx.fillStyle = isMine && frame.metrics?.head_down ? "#f87171" : color;
+            ctx.beginPath();
+            ctx.arc(nx, ny, 3.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Joint dots
+          ctx.fillStyle = color;
+          for (const [k, pt] of Object.entries(pose)) {
+            if (k.includes("eye") || k.includes("ear") || k === "nose") continue;
+            const [jx, jy] = toXY(pt, mirror);
+            ctx.beginPath();
+            ctx.arc(jx, jy, isMine ? 4.0 : 3.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Knee angle callouts
+          if (state.layers.angles && isMine && frame.metrics) {
+            ctx.font = "600 11px ui-monospace, Menlo, monospace";
+            const drawTag = (jointKey, val) => {
+              if (!pose[jointKey] || val == null) return;
+              const [kx, ky] = toXY(pose[jointKey], mirror);
+              const txt = `${Math.round(val)}°`;
+              const offsetX = jointKey.startsWith("l_") ? -36 : 10;
+              ctx.fillStyle = "rgba(11, 15, 20, 0.78)";
+              ctx.fillRect(kx + offsetX - 3, ky - 11, 30, 15);
+              ctx.fillStyle = "#22d3ee";
+              ctx.fillText(txt, kx + offsetX, ky);
+            };
+            drawTag("l_knee", frame.metrics.l_knee_angle);
+            drawTag("r_knee", frame.metrics.r_knee_angle);
+          }
+
+          // Puck marker
+          if (tracks.puck) {
+            const [px, py] = toXY(tracks.puck, mirror);
+            ctx.fillStyle = isMine ? "#4ade80" : "rgba(251, 146, 60, 0.85)";
+            ctx.beginPath();
+            ctx.ellipse(px, py, 8, 4.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#0b0f14";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+
+          ctx.restore();
+        }
+
+        // Draw Pro layer first (background reference), then Mine layer on top
+        if (opts.showPro && state.proData?.frames?.length) {
+          const pIdx = getProFrameIndex(state.frame);
+          drawPuckTrail(state.proData.frames, pIdx, "rgba(251, 146, 60, ALPHA)", false);
+          drawFigure(state.proData.frames[pIdx], "#fb923c", 0.78, false, false);
+        }
+        if (opts.showMine && state.mineData?.frames?.length) {
+          const mIdx = state.frame;
+          drawPuckTrail(state.mineData.frames, mIdx, "rgba(74, 222, 128, ALPHA)", state.layers.mirrorMine);
+          drawFigure(state.mineData.frames[mIdx], "#22d3ee", 1.0, state.layers.mirrorMine, true);
+        }
+      }
+
+      function drawVideoOverlay(canvas, videoEl, data, frameIdx, color, isMine) {
+        const { ctx, w, h } = resizeCanvasToDisplay(canvas);
+        ctx.clearRect(0, 0, w, h);
+
+        if (!videoEl || videoEl.hidden || !videoEl.videoWidth) {
+          // No video loaded -> render crisp normalized skeleton directly in this pane
+          drawNormalizedStage(canvas, { showMine: isMine, showPro: !isMine });
+          return;
+        }
+
+        // Compute letterboxed video rect inside pane
+        const vw = videoEl.videoWidth;
+        const vh = videoEl.videoHeight;
+        const scale = Math.min(w / vw, h / vh);
+        const offX = (w - vw * scale) * 0.5;
+        const offY = (h - vh * scale) * 0.5;
+
+        const frame = data?.frames?.[frameIdx];
+        if (!frame) return;
+
+        const posePx = frame.pose_px;
+        const tracksPx = frame.tracks_px;
+        if (!posePx && !tracksPx) return;
+
+        const toCanvas = (pt) => [offX + pt[0] * scale, offY + pt[1] * scale];
+
+        ctx.save();
+        if (posePx && (isMine ? state.layers.mine : state.layers.pro)) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2.6;
+          for (const [a, b] of SKELETON_EDGES) {
+            if (posePx[a] && posePx[b]) {
+              const [x1, y1] = toCanvas(posePx[a]);
+              const [x2, y2] = toCanvas(posePx[b]);
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+              ctx.stroke();
+            }
+          }
+          ctx.fillStyle = color;
+          for (const pt of Object.values(posePx)) {
+            const [x, y] = toCanvas(pt);
+            ctx.beginPath();
+            ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        if (tracksPx && state.layers.stick) {
+          ctx.strokeStyle = "#f8fafc";
+          ctx.lineWidth = 3;
+          for (const [a, b] of STICK_EDGES) {
+            if (tracksPx[a] && tracksPx[b]) {
+              const [x1, y1] = toCanvas(tracksPx[a]);
+              const [x2, y2] = toCanvas(tracksPx[b]);
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+              ctx.stroke();
+            }
+          }
+        }
+
+        if (state.layers.trail && data.frames) {
+          const start = Math.max(0, frameIdx - 35);
+          for (let k = start + 1; k <= frameIdx; k++) {
+            const p0 = data.frames[k - 1]?.tracks_px?.puck;
+            const p1 = data.frames[k]?.tracks_px?.puck;
+            if (!p0 || !p1) continue;
+            const alpha = (k - start) / Math.max(1, frameIdx - start);
+            const [x0, y0] = toCanvas(p0);
+            const [x1, y1] = toCanvas(p1);
+            ctx.strokeStyle = `rgba(74, 222, 128, ${(alpha * 0.9).toFixed(2)})`;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      /* ============================================================
+         6. Time-Series Telemetry Graph Renderer
+         ============================================================ */
+      function getMetricExtractor(key) {
+        switch (key) {
+          case "knee":
+            return {
+              label: "膝屈曲角 (平均°)",
+              unit: "°",
+              fn: f => {
+                const l = f.metrics?.l_knee_angle, r = f.metrics?.r_knee_angle;
+                return l != null && r != null ? 0.5 * (l + r) : (l ?? r ?? null);
+              },
+            };
+          case "puck_x":
+            return {
+              label: "パックX座標 (体幹長比)",
+              unit: "",
+              fn: f => f.tracks_norm?.puck ? f.tracks_norm.puck[0] : (f.metrics?.puck_x ?? null),
+            };
+          case "torso_lean":
+            return {
+              label: "上体前傾角 (°)",
+              unit: "°",
+              fn: f => f.metrics?.torso_lean_deg ?? null,
+            };
+          case "shin":
+            return {
+              label: "すね傾き / エッジ角 (°)",
+              unit: "°",
+              fn: f => f.metrics?.shin_angle_deg ?? null,
+            };
+          case "hand_spacing":
+            return {
+              label: "ハンドスペース (体幹長比)",
+              unit: "",
+              fn: f => f.metrics?.hand_spacing ?? null,
+            };
+          case "head_pitch":
+            return {
+              label: "頭部ピッチ角 (° / >22°で下向き)",
+              unit: "°",
+              threshold: 22,
+              fn: f => f.metrics?.head_pitch_deg ?? null,
+            };
+          default:
+            return { label: "", unit: "", fn: () => null };
+        }
+      }
+
+      function renderChart() {
+        const { ctx, w, h } = resizeCanvasToDisplay(el.chartCanvas);
+        ctx.clearRect(0, 0, w, h);
+
+        const mineFrames = state.mineData?.frames || [];
+        const proFrames = state.proData?.frames || [];
+        if (!mineFrames.length) return;
+
+        const ext = getMetricExtractor(state.chartMetric);
+        el.legendExtra.style.display = state.chartMetric === "head_pitch" ? "inline-flex" : "none";
+
+        const mineVals = mineFrames.map(ext.fn);
+        const proVals = mineFrames.map((_, i) => {
+          if (!proFrames.length) return null;
+          return ext.fn(proFrames[getProFrameIndex(i)]);
+        });
+
+        const finite = [...mineVals, ...proVals].filter(v => v != null && Number.isFinite(v));
+        if (!finite.length) {
+          ctx.fillStyle = "#64748b";
+          ctx.font = "13px system-ui";
+          ctx.textAlign = "center";
+          ctx.fillText("このクリップには選択した指標のデータがありません", w * 0.5, h * 0.5);
+          el.chartReadout.textContent = "現在値: --";
+          return;
+        }
+
+        let minV = Math.min(...finite);
+        let maxV = Math.max(...finite);
+        if (ext.threshold != null) {
+          minV = Math.min(minV, ext.threshold - 10);
+          maxV = Math.max(maxV, ext.threshold + 10);
+        }
+        const pad = Math.max(0.05, (maxV - minV) * 0.14);
+        minV -= pad;
+        maxV += pad;
+
+        const padL = 44, padR = 14, padT = 14, padB = 22;
+        const plotW = Math.max(10, w - padL - padR);
+        const plotH = Math.max(10, h - padT - padB);
+        const xOf = (i) => padL + (i / Math.max(1, mineFrames.length - 1)) * plotW;
+        const yOf = (v) => padT + (1 - (v - minV) / Math.max(1e-6, maxV - minV)) * plotH;
+
+        // Horizontal subtle guide ticks
+        ctx.strokeStyle = "rgba(255,255,255,0.07)";
+        ctx.fillStyle = "#64748b";
+        ctx.font = "10.5px ui-monospace, Menlo, monospace";
+        ctx.textAlign = "right";
+        for (let t = 0; t <= 4; t++) {
+          const val = minV + ((maxV - minV) * t) / 4;
+          const y = yOf(val);
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(w - padR, y);
+          ctx.stroke();
+          ctx.fillText(Math.abs(val) >= 10 ? val.toFixed(0) : val.toFixed(2), padL - 6, y + 3.5);
+        }
+
+        // Head-down highlight bands
+        if (state.chartMetric === "head_pitch") {
+          ctx.fillStyle = "rgba(248, 113, 113, 0.16)";
+          mineFrames.forEach((f, i) => {
+            if (f.metrics?.head_down) {
+              const x0 = xOf(i);
+              const bw = Math.max(2, plotW / mineFrames.length + 0.5);
+              ctx.fillRect(x0, padT, bw, plotH);
+            }
+          });
+          if (ext.threshold != null) {
+            const ty = yOf(ext.threshold);
+            ctx.strokeStyle = "rgba(248, 113, 113, 0.55)";
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(padL, ty);
+            ctx.lineTo(w - padR, ty);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+
+        function drawCurve(vals, color, dashed) {
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = dashed ? 1.8 : 2.3;
+          if (dashed) ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          let started = false;
+          vals.forEach((v, i) => {
+            if (v == null || !Number.isFinite(v)) { started = false; return; }
+            const x = xOf(i), y = yOf(v);
+            if (!started) { ctx.moveTo(x, y); started = true; }
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (state.layers.pro) drawCurve(proVals, "#fb923c", true);
+        if (state.layers.mine) drawCurve(mineVals, "#22d3ee", false);
+
+        // Playhead cursor
+        const cx = xOf(state.frame);
+        ctx.strokeStyle = "rgba(241, 245, 249, 0.72)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, padT);
+        ctx.lineTo(cx, h - padB);
+        ctx.stroke();
+
+        const mv = mineVals[state.frame];
+        const pv = proVals[state.frame];
+        if (mv != null) {
+          ctx.fillStyle = "#22d3ee";
+          ctx.beginPath();
+          ctx.arc(cx, yOf(mv), 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (pv != null) {
+          ctx.fillStyle = "#fb923c";
+          ctx.beginPath();
+          ctx.arc(cx, yOf(pv), 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const fmt = (v) => v == null ? "--" : (Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2)) + ext.unit;
+        el.chartReadout.textContent = `${ext.label}  自分: ${fmt(mv)} / プロ: ${fmt(pv)}`;
+      }
+
+      /* ============================================================
+         7. UI Panels: Summary KPIs, Scrubber Markers & Diagnostics
+         ============================================================ */
+      function renderSummaryAndFeedback() {
+        const mine = state.mineData;
+        const pro = state.proData;
+        if (!mine) return;
+
+        const m = mine.meta || {};
+        const ms = mine.summary || {};
+        const ps = pro?.summary || {};
+
+        const surfaceJa = m.surface === "ice" ? "氷上アイス" : "オフアイス / インライン";
+        const techJa = {
+          stickhandling: "スティックハンドリング",
+          forward_stride: "フォワードストライド",
+          crossover: "クロスオーバー",
+        }[m.technique] || m.technique || "カスタム";
+        const angleJa = { front: "正面", back: "背面", side: "横" }[m.camera_angle] || m.camera_angle || "-";
+
+        el.clipBadge.textContent = surfaceJa;
+        el.metaStrip.innerHTML = [
+          `種目: ${techJa}`,
+          `アングル: ${angleJa}`,
+          `利き手: ${m.handedness === "left" ? "レフト" : "ライト"}`,
+          `${m.fps || 60}fps · ${mine.frames.length}f`,
+        ].map(t => `<span class="meta-tag">${t}</span>`).join("");
+
+        // Build top 4 most relevant KPIs for the technique
+        const kpis = [];
+        const addKpi = (label, val, proVal, fmt) => {
+          if (val == null) return;
+          kpis.push({
+            label,
+            val: fmt(val),
+            pro: proVal != null ? `プロ ${fmt(proVal)}` : "",
+          });
+        };
+
+        addKpi("平均 膝屈曲角", ms.avg_knee_angle, ps.avg_knee_angle, v => `${v.toFixed(1)}°`);
+        if (m.technique === "stickhandling") {
+          addKpi("ルックアップ率", ms.look_up_ratio, ps.look_up_ratio, v => `${Math.round(v * 100)}%`);
+          addKpi("コントロール幅", ms.puck_zone_width, ps.puck_zone_width, v => `${v.toFixed(2)}x`);
+          addKpi("切り返しテンポ", ms.dribble_hz, ps.dribble_hz, v => `${v.toFixed(2)} Hz`);
+        } else {
+          addKpi("上体前傾角", ms.avg_torso_lean_deg, ps.avg_torso_lean_deg, v => `${v.toFixed(1)}°`);
+          addKpi("すね傾き (エッジ)", ms.avg_shin_angle_deg, ps.avg_shin_angle_deg, v => `${v.toFixed(1)}°`);
+          addKpi("重心上下動", ms.hip_vertical_std, ps.hip_vertical_std, v => v.toFixed(3));
+          if (kpis.length < 4) addKpi("左右対称性", ms.stride_symmetry_pct, ps.stride_symmetry_pct, v => `${v.toFixed(1)}%`);
+        }
+
+        el.kpiGrid.innerHTML = kpis.slice(0, 4).map(k => `
+          <div class="kpi-cell">
+            <div class="kpi-label">${k.label}</div>
+            <div class="kpi-val tabular">${k.val}</div>
+            <div class="kpi-sub tabular">${k.pro ? `<span class="pro-ref">${k.pro}</span>` : "&nbsp;"}</div>
+          </div>
+        `).join("");
+
+        // Feedback list
+        const diffs = mine.comparison?.diffs || [];
+        el.diffCount.textContent = `${diffs.length} 項目`;
+        const sevLabel = { critical: "要改善", warn: "注意", ok: "良好" };
+
+        if (!diffs.length) {
+          el.feedbackList.innerHTML = `<div style="color:var(--text-muted);font-size:12.5px;padding:8px;">プロお手本JSONを読み込むと差分フィードバックが表示されます。</div>`;
+        } else {
+          el.feedbackList.innerHTML = diffs.map(d => {
+            const wf = Math.max(0, Math.min(mine.frames.length - 1, d.worst_frame ?? 0));
+            return `
+              <button type="button" class="diff-item ${d.severity || "ok"}" data-jump="${wf}">
+                <div class="diff-top">
+                  <span class="diff-name">${d.label || d.metric}</span>
+                  <span class="badge ${d.severity || "ok"}">${sevLabel[d.severity] || "確認"}</span>
+                </div>
+                <div class="diff-msg">${d.message}</div>
+                <div class="diff-meta tabular">
+                  <span>自分: ${d.mine != null ? d.mine : "-"} ${d.pro != null ? `/ プロ: ${d.pro}` : ""}</span>
+                  <span class="jump-link">F${wf} へジャンプ →</span>
+                </div>
+              </button>
+            `;
+          }).join("");
+
+          el.feedbackList.querySelectorAll(".diff-item").forEach(btn => {
+            btn.addEventListener("click", () => {
+              const target = Number(btn.dataset.jump) || 0;
+              setPlaying(false);
+              seekFrame(target);
+              showToast(`フレーム F${target} に移動しました`);
+            });
+          });
+        }
+
+        // Timeline markers for warn/critical diffs
+        const total = Math.max(1, mine.frames.length - 1);
+        el.scrubberMarkers.innerHTML = diffs
+          .filter(d => d.severity === "warn" || d.severity === "critical")
+          .map(d => {
+            const pct = ((d.worst_frame ?? 0) / total) * 100;
+            return `<span class="marker-pin ${d.severity}" style="left:${pct.toFixed(2)}%;"></span>`;
+          }).join("");
+      }
+
+      /* ============================================================
+         8. Master Render & Video Synchronization
+         ============================================================ */
+      function syncVideoTime(videoEl, frameIdx, fps) {
+        if (!videoEl || videoEl.hidden || !Number.isFinite(videoEl.duration)) return;
+        const targetTime = Math.min(videoEl.duration, Math.max(0, frameIdx / fps));
+        if (Math.abs(videoEl.currentTime - targetTime) > 0.025) {
+          videoEl.currentTime = targetTime;
+        }
+      }
+
+      function renderFrame() {
+        const total = getTotalFrames();
+        const fps = getFps();
+        const fIdx = Math.max(0, Math.min(total - 1, state.frame));
+        state.frame = fIdx;
+        const pIdx = getProFrameIndex(fIdx);
+
+        el.frameSlider.max = Math.max(0, total - 1);
+        el.frameSlider.value = fIdx;
+        el.tcFrame.textContent = String(fIdx);
+        el.tcTotal.textContent = String(total);
+        el.tcSec.textContent = `${(fIdx / fps).toFixed(2)}s`;
+        el.sbsMineFrame.textContent = `F${fIdx}`;
+        el.sbsProFrame.textContent = `F${pIdx}`;
+
+        // Update live HUD
+        const mf = state.mineData?.frames?.[fIdx];
+        const pf = state.proData?.frames?.[pIdx];
+        if (mf?.metrics) {
+          const lk = mf.metrics.l_knee_angle;
+          const rk = mf.metrics.r_knee_angle;
+          el.hudKnee.textContent = lk != null && rk != null ? `${lk.toFixed(0)}° / ${rk.toFixed(0)}°` : "--";
+          const plk = pf?.metrics?.l_knee_angle, prk = pf?.metrics?.r_knee_angle;
+          el.hudProKnee.textContent = plk != null && prk != null ? `${((plk + prk) * 0.5).toFixed(0)}°` : "--";
+          el.hudLean.textContent = mf.metrics.torso_lean_deg != null ? `${mf.metrics.torso_lean_deg.toFixed(1)}°` : "--";
+          el.hudShin.textContent = mf.metrics.shin_angle_deg != null ? `${mf.metrics.shin_angle_deg.toFixed(1)}°` : "--";
+          const px = mf.tracks_norm?.puck?.[0];
+          el.hudPuck.textContent = px != null ? `${px >= 0 ? "+" : ""}${px.toFixed(2)}` : "--";
+
+          if (mf.metrics.head_down != null) {
+            el.headPill.classList.add("visible");
+            el.headPill.classList.toggle("down", mf.metrics.head_down);
+            el.headPill.classList.toggle("up", !mf.metrics.head_down);
+            el.headPill.textContent = mf.metrics.head_down ? "● HEAD DOWN（下向き）" : "● HEAD UP（ルックアップ）";
+          } else {
+            el.headPill.classList.remove("visible");
+          }
+        }
+
+        // Render active stage mode
+        if (state.mode === "overlay") {
+          drawNormalizedStage(el.canvasOverlay, {
+            showMine: state.layers.mine,
+            showPro: state.layers.pro,
+          });
+        } else if (state.mode === "sidebyside") {
+          syncVideoTime(el.videoMineSbs, fIdx, fps);
+          syncVideoTime(el.videoProSbs, pIdx, state.proData?.meta?.fps || fps);
+          drawVideoOverlay(el.canvasMineSbs, el.videoMineSbs, state.mineData, fIdx, "#22d3ee", true);
+          drawVideoOverlay(el.canvasProSbs, el.videoProSbs, state.proData, pIdx, "#fb923c", false);
+        } else if (state.mode === "split") {
+          syncVideoTime(el.videoMineSplit, fIdx, fps);
+          drawVideoOverlay(el.canvasMineSplit, el.videoMineSplit, state.mineData, fIdx, "#22d3ee", true);
+          drawNormalizedStage(el.canvasOverlaySplit, {
+            showMine: state.layers.mine,
+            showPro: state.layers.pro,
+          });
+        }
+
+        renderChart();
+      }
+
+      function seekFrame(idx) {
+        const total = getTotalFrames();
+        state.frame = ((idx % total) + total) % total;
+        renderFrame();
+      }
+
+      function setPlaying(flag) {
+        state.playing = flag;
+        el.btnPlay.textContent = flag ? "⏸ 一時停止" : "▶ 再生";
+        if (flag) {
+          state.lastTickMs = performance.now();
+          state.frameAccum = 0;
+          requestAnimationFrame(tick);
+        }
+      }
+
+      function tick(now) {
+        if (!state.playing) return;
+        const dt = Math.min(0.1, (now - state.lastTickMs) / 1000);
+        state.lastTickMs = now;
+        state.frameAccum += dt * getFps() * state.speed;
+        if (state.frameAccum >= 1) {
+          const step = Math.floor(state.frameAccum);
+          state.frameAccum -= step;
+          state.frame = (state.frame + step) % getTotalFrames();
+          renderFrame();
+        }
+        requestAnimationFrame(tick);
+      }
+
+      /* ============================================================
+         9. Data Loaders (Demo, JSON Upload, Video Upload, Drag & Drop)
+         ============================================================ */
+      function loadDemo(kind) {
+        setPlaying(false);
+        const { mine, pro } = buildDemoPair(kind);
+        state.mineData = mine;
+        state.proData = pro;
+        state.frame = 0;
+        state.manualOffset = 0;
+        el.offsetSlider.value = "0";
+        el.offsetValue.textContent = "0f";
+
+        el.labelMineJson.textContent = mine.meta.label || mine.meta.clip_id;
+        el.labelProJson.textContent = pro.meta.label || pro.meta.clip_id;
+
+        // Pick best default chart metric for technique
+        const defaultChart = kind === "handling" ? "puck_x" : kind === "stride" ? "knee" : "shin";
+        setChartMetric(defaultChart);
+
+        renderSummaryAndFeedback();
+        renderFrame();
+      }
+
+      function setChartMetric(metricKey) {
+        state.chartMetric = metricKey;
+        document.querySelectorAll("#chart-tabs button").forEach(b => {
+          b.classList.toggle("active", b.dataset.metric === metricKey);
+        });
+        renderChart();
+      }
+
+      function handleJsonFile(file, role) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            if (!Array.isArray(parsed.frames) || !parsed.frames.length) {
+              throw new Error("frames配列が見つかりません");
+            }
+            setPlaying(false);
+            if (role === "mine") {
+              state.mineData = parsed;
+              el.labelMineJson.textContent = file.name;
+              document.getElementById("slot-mine-json").classList.add("loaded");
+              if (state.proData && (!parsed.comparison || !parsed.comparison.diffs?.length)) {
+                state.mineData.comparison = computeClientComparison(state.mineData, state.proData);
+              }
+              state.frame = 0;
+              showToast(`自分の解析JSONを読み込みました (${parsed.frames.length}フレーム)`);
+            } else {
+              state.proData = parsed;
+              el.labelProJson.textContent = file.name;
+              document.getElementById("slot-pro-json").classList.add("loaded");
+              if (state.mineData) {
+                state.mineData.comparison = computeClientComparison(state.mineData, state.proData);
+              }
+              showToast(`プロお手本JSONを読み込みました (${parsed.frames.length}フレーム)`);
+            }
+            renderSummaryAndFeedback();
+            renderFrame();
+          } catch (err) {
+            showToast(`JSON読込エラー: ${err.message}`);
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      function handleVideoFile(file, role) {
+        const url = URL.createObjectURL(file);
+        if (role === "mine") {
+          if (state.mineVideoUrl) URL.revokeObjectURL(state.mineVideoUrl);
+          state.mineVideoUrl = url;
+          el.videoMineSbs.src = url;
+          el.videoMineSbs.hidden = false;
+          el.videoMineSplit.src = url;
+          el.videoMineSplit.hidden = false;
+          el.labelMineVideo.textContent = file.name;
+          document.getElementById("slot-mine-video").classList.add("loaded");
+          document.querySelector('[data-clear="mine-video"]').hidden = false;
+          el.videoMineSbs.onloadeddata = () => renderFrame();
+          el.videoMineSplit.onloadeddata = () => renderFrame();
+          // Switch to Split view automatically so user immediately sees their video + overlay
+          if (state.mode === "overlay") setMode("split");
+          showToast(`自分の動画を読み込みました: ${file.name}`);
+        } else {
+          if (state.proVideoUrl) URL.revokeObjectURL(state.proVideoUrl);
+          state.proVideoUrl = url;
+          el.videoProSbs.src = url;
+          el.videoProSbs.hidden = false;
+          el.labelProVideo.textContent = file.name;
+          document.getElementById("slot-pro-video").classList.add("loaded");
+          document.querySelector('[data-clear="pro-video"]').hidden = false;
+          el.videoProSbs.onloadeddata = () => renderFrame();
+          setMode("sidebyside");
+          showToast(`プロ動画を読み込みました: ${file.name}`);
+        }
+      }
+
+      function clearVideo(role) {
+        if (role === "mine") {
+          if (state.mineVideoUrl) URL.revokeObjectURL(state.mineVideoUrl);
+          state.mineVideoUrl = null;
+          el.videoMineSbs.removeAttribute("src"); el.videoMineSbs.hidden = true;
+          el.videoMineSplit.removeAttribute("src"); el.videoMineSplit.hidden = true;
+          el.labelMineVideo.textContent = "MP4 / MOV をドロップまたは選択";
+          document.getElementById("slot-mine-video").classList.remove("loaded");
+          document.querySelector('[data-clear="mine-video"]').hidden = true;
+        } else {
+          if (state.proVideoUrl) URL.revokeObjectURL(state.proVideoUrl);
+          state.proVideoUrl = null;
+          el.videoProSbs.removeAttribute("src"); el.videoProSbs.hidden = true;
+          el.labelProVideo.textContent = "Side-by-Side用 MP4 / MOV";
+          document.getElementById("slot-pro-video").classList.remove("loaded");
+          document.querySelector('[data-clear="pro-video"]').hidden = true;
+        }
+        renderFrame();
+      }
+
+      function setMode(mode) {
+        state.mode = mode;
+        document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+        document.getElementById("view-overlay").classList.toggle("active", mode === "overlay");
+        document.getElementById("view-sidebyside").classList.toggle("active", mode === "sidebyside");
+        document.getElementById("view-split").classList.toggle("active", mode === "split");
+        renderFrame();
+      }
+
+      /* ============================================================
+         10. Event Wiring
+         ============================================================ */
+      el.demoSelect.addEventListener("change", () => {
+        loadDemo(el.demoSelect.value);
+        showToast("サンプルデータを切り替えました");
+      });
+
+      document.querySelectorAll("[data-mode]").forEach(btn => {
+        btn.addEventListener("click", () => setMode(btn.dataset.mode));
+      });
+
+      document.querySelectorAll("[data-layer]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.layer;
+          state.layers[key] = !state.layers[key];
+          btn.classList.toggle("on", state.layers[key]);
+          renderFrame();
+        });
+      });
+
+      document.querySelectorAll("[data-speed]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.speed = Number(btn.dataset.speed) || 0.5;
+          document.querySelectorAll("[data-speed]").forEach(b => b.classList.toggle("active", b === btn));
+        });
+      });
+
+      document.querySelectorAll("#chart-tabs button").forEach(btn => {
+        btn.addEventListener("click", () => setChartMetric(btn.dataset.metric));
+      });
+
+      el.btnPlay.addEventListener("click", () => setPlaying(!state.playing));
+      document.getElementById("btn-prev1").addEventListener("click", () => { setPlaying(false); seekFrame(state.frame - 1); });
+      document.getElementById("btn-next1").addEventListener("click", () => { setPlaying(false); seekFrame(state.frame + 1); });
+      document.getElementById("btn-prev10").addEventListener("click", () => { setPlaying(false); seekFrame(state.frame - 10); });
+      document.getElementById("btn-next10").addEventListener("click", () => { setPlaying(false); seekFrame(state.frame + 10); });
+
+      el.frameSlider.addEventListener("input", () => {
+        setPlaying(false);
+        seekFrame(Number(el.frameSlider.value));
+      });
+
+      el.btnDtwSync.addEventListener("click", () => {
+        state.dtwSync = !state.dtwSync;
+        el.btnDtwSync.classList.toggle("on", state.dtwSync);
+        renderFrame();
+      });
+
+      el.offsetSlider.addEventListener("input", () => {
+        state.manualOffset = Number(el.offsetSlider.value);
+        el.offsetValue.textContent = `${state.manualOffset >= 0 ? "+" : ""}${state.manualOffset}f`;
+        renderFrame();
+      });
+
+      el.btnOffsetReset.addEventListener("click", () => {
+        state.manualOffset = 0;
+        el.offsetSlider.value = "0";
+        el.offsetValue.textContent = "0f";
+        renderFrame();
+      });
+
+      // Chart click & drag scrubbing
+      let chartDragging = false;
+      function scrubFromChart(e) {
+        const rect = el.chartCanvas.getBoundingClientRect();
+        const padL = 44, padR = 14;
+        const rel = (e.clientX - rect.left - padL) / Math.max(1, rect.width - padL - padR);
+        const idx = Math.round(Math.max(0, Math.min(1, rel)) * (getTotalFrames() - 1));
+        setPlaying(false);
+        seekFrame(idx);
+      }
+      el.chartCanvas.addEventListener("pointerdown", e => {
+        chartDragging = true;
+        el.chartCanvas.setPointerCapture(e.pointerId);
+        scrubFromChart(e);
+      });
+      el.chartCanvas.addEventListener("pointermove", e => { if (chartDragging) scrubFromChart(e); });
+      el.chartCanvas.addEventListener("pointerup", () => { chartDragging = false; });
+
+      // File inputs & drop slots
+      document.getElementById("input-mine-video").addEventListener("change", e => {
+        if (e.target.files[0]) handleVideoFile(e.target.files[0], "mine");
+      });
+      document.getElementById("input-mine-json").addEventListener("change", e => {
+        if (e.target.files[0]) handleJsonFile(e.target.files[0], "mine");
+      });
+      document.getElementById("input-pro-json").addEventListener("change", e => {
+        if (e.target.files[0]) handleJsonFile(e.target.files[0], "pro");
+      });
+      document.getElementById("input-pro-video").addEventListener("change", e => {
+        if (e.target.files[0]) handleVideoFile(e.target.files[0], "pro");
+      });
+
+      document.querySelectorAll("[data-clear]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.preventDefault();
+          e.stopPropagation();
+          clearVideo(btn.dataset.clear === "mine-video" ? "mine" : "pro");
+        });
+      });
+
+      document.querySelectorAll(".drop-slot").forEach(slot => {
+        slot.addEventListener("dragover", e => { e.preventDefault(); slot.classList.add("dragover"); });
+        slot.addEventListener("dragleave", () => slot.classList.remove("dragover"));
+        slot.addEventListener("drop", e => {
+          e.preventDefault();
+          e.stopPropagation();
+          slot.classList.remove("dragover");
+          const file = e.dataTransfer.files[0];
+          if (!file) return;
+          const kind = slot.dataset.slot;
+          if (kind === "mine-video") handleVideoFile(file, "mine");
+          else if (kind === "pro-video") handleVideoFile(file, "pro");
+          else if (kind === "mine-json") handleJsonFile(file, "mine");
+          else if (kind === "pro-json") handleJsonFile(file, "pro");
+        });
+      });
+
+      // Global window drag-and-drop smart routing
+      let dragDepth = 0;
+      window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; el.dropHint.classList.add("visible"); });
+      window.addEventListener("dragover", e => e.preventDefault());
+      window.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) el.dropHint.classList.remove("visible"); });
+      window.addEventListener("drop", e => {
+        e.preventDefault();
+        dragDepth = 0;
+        el.dropHint.classList.remove("visible");
+        for (const file of e.dataTransfer.files) {
+          const name = file.name.toLowerCase();
+          if (name.endsWith(".json")) {
+            const isPro = name.includes("pro_") || name.includes("template");
+            handleJsonFile(file, isPro ? "pro" : "mine");
+          } else if (file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/.test(name)) {
+            const isPro = name.includes("pro_") || name.includes("template");
+            handleVideoFile(file, isPro ? "pro" : "mine");
+          }
+        }
+      });
+
+      // Keyboard shortcuts
+      window.addEventListener("keydown", e => {
+        if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+        if (e.code === "Space") { e.preventDefault(); setPlaying(!state.playing); }
+        else if (e.code === "ArrowLeft") { e.preventDefault(); setPlaying(false); seekFrame(state.frame - (e.shiftKey ? 10 : 1)); }
+        else if (e.code === "ArrowRight") { e.preventDefault(); setPlaying(false); seekFrame(state.frame + (e.shiftKey ? 10 : 1)); }
+      });
+
+      // Guide Modal & Standalone HTML Export
+      document.getElementById("btn-guide").addEventListener("click", () => el.guideModal.classList.add("open"));
+      document.getElementById("btn-close-guide").addEventListener("click", () => el.guideModal.classList.remove("open"));
+      el.guideModal.addEventListener("click", e => { if (e.target === el.guideModal) el.guideModal.classList.remove("open"); });
+
+      document.getElementById("btn-download-html").addEventListener("click", () => {
+        const html = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+        const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "hockey-motion-viewer.html";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        showToast("オフライン用単体HTMLを保存しました");
+      });
+
+      window.addEventListener("resize", () => renderFrame());
+
+      // Boot with Stickhandling Demo
+      loadDemo("handling");
+    })();
+  </script>
+</body>
+</html>

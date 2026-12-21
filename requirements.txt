@@ -1,0 +1,24 @@
+# Core numerical & signal processing
+numpy>=1.26.0
+scipy>=1.11.0
+PyYAML>=6.0.1
+
+# Video & CV (installed in Google Colab)
+opencv-python-headless>=4.9.0
+ultralytics>=8.2.0
+mediapipe>=0.10.14
+
+# CoTracker3 & PyTorch (Colab T4 GPU provides torch/torchvision)
+torch>=2.1.0
+torchvision>=0.16.0
+einops>=0.7.0
+timm>=0.9.16
+
+# Interactive widgets & visualization in Colab
+matplotlib>=3.8.0
+ipywidgets>=8.1.0
+Pillow>=10.0.0
+
+# Optional high-accuracy pose backend (for bulky ice hockey gear)
+# rtmlib>=0.0.13
+# onnxruntime-gpu>=1.18.0

@@ -1,0 +1,42 @@
+technique: crossover
+label_ja: クロスオーバー／エッジワーク
+required_angle: front
+description: 正面・背面（フロンタル面）撮影のクロスオーバーおよびエッジワーク評価ルール
+checks:
+  avg_knee_angle:
+    label: 膝屈曲角（平均）
+    compare_mode: delta_from_pro
+    warn_delta_deg: 10.0
+    crit_delta_deg: 18.0
+    msg_high: "プロより膝の曲げが{delta:.1f}°浅い（自分 {mine:.1f}° / プロ {pro:.1f}°）。クロス時も腰の高さを変えず低く保つ"
+    msg_low: "膝がプロより{delta:.1f}°深すぎる（{mine:.1f}°）。アンダーパスの蹴り出しをスムーズに"
+    msg_ok: "クロスオーバー時の膝の低さは良好です（{mine:.1f}° / プロ {pro:.1f}°）"
+  avg_shin_angle_deg:
+    label: すねの傾き（エッジ角近似）
+    compare_mode: delta_from_pro
+    warn_delta_deg: 7.0
+    crit_delta_deg: 13.0
+    msg_low: "エッジの倒し込みがプロより{delta:.1f}°浅い（自分 {mine:.1f}° / プロ {pro:.1f}°）。内足アウトエッジまでしっかり傾ける"
+    msg_high: "エッジ角がプロより{delta:.1f}°深すぎ（{mine:.1f}°）。上体が内側に倒れすぎないようカウンターバランスを意識"
+    msg_ok: "エッジの傾き角度はプロに近くシャープです（{mine:.1f}° / プロ {pro:.1f}°）"
+  hip_vertical_std:
+    label: 重心上下動（ホッピング）
+    compare_mode: max_threshold
+    max_value: 0.050
+    crit_value: 0.080
+    msg_high: "クロス切替時に上下動が発生（{mine:.3f}、目標 {target:.3f} 以下）。足を交差させる瞬間に伸び上がらない"
+    msg_ok: "切替時の重心高さが一定で安定しています（{mine:.3f}）"
+  stride_symmetry_pct:
+    label: 左右蹴り出し対称性
+    compare_mode: min_threshold
+    min_value: 85.0
+    crit_value: 75.0
+    msg_low: "左右の蹴り出し幅に偏りあり（{mine:.1f}%、目標85%以上）。内足のアンダーパス蹴りを最後まで押し切る"
+    msg_ok: "左右のステップバランスは良好です（{mine:.1f}%）"
+  look_up_ratio:
+    label: ルックアップ率
+    compare_mode: min_threshold
+    min_value: 0.80
+    crit_value: 0.60
+    msg_low: "ルックアップ率が{mine_pct:.0f}%（目標80%以上）。足元を見ず進行方向の先を見る"
+    msg_ok: "視線がしっかり上がっています（{mine_pct:.0f}%）"

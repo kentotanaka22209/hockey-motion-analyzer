@@ -1,0 +1,32 @@
+# Workspace (Google Drive only - not tracked in Git)
+workspace/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Model weights & caches
+*.pt
+*.pth
+*.onnx
+*.tflite
+*.task
+weights/
+.cache/
+
+# Notebooks checkpoints
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db

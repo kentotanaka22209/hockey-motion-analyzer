@@ -1,0 +1,40 @@
+technique: stickhandling
+label_ja: スティックハンドリング
+required_angle: front
+description: 正面（フロンタル面）撮影のスティックハンドリング・ルックアップ評価ルール
+checks:
+  avg_knee_angle:
+    label: 膝屈曲角（スタンスの低さ）
+    compare_mode: delta_from_pro
+    warn_delta_deg: 12.0
+    crit_delta_deg: 20.0
+    msg_high: "プロより膝が{delta:.1f}°浅い（自分 {mine:.1f}° / プロ {pro:.1f}°）。腰を落としてアスレチックスタンスを維持"
+    msg_low: "プロより膝が{delta:.1f}°深め（{mine:.1f}°）。無理なく上体を自由に動かせる高さに調整"
+    msg_ok: "スタンスの低さはプロに近く安定しています（{mine:.1f}° / プロ {pro:.1f}°）"
+  look_up_ratio:
+    label: ルックアップ率
+    compare_mode: min_threshold
+    min_value: 0.80
+    crit_value: 0.60
+    msg_low: "ルックアップ率が{mine_pct:.0f}%（目標80%以上）。周辺視野でパックを感じ、下を見る時間を減らす"
+    msg_ok: "ルックアップ率が{mine_pct:.0f}%と高く、広い視野を保てています"
+  puck_zone_width:
+    label: コントロールゾーン幅
+    compare_mode: ratio_to_pro
+    min_ratio: 0.80
+    msg_low: "パックの可動域がプロの{ratio_pct:.0f}%（自分 {mine:.2f} / プロ {pro:.2f}）。トップハンド主導でもう少し広く運ぶ"
+    msg_ok: "パックのコントロール可動域は十分に広いです（自分 {mine:.2f} / プロ {pro:.2f}）"
+  dribble_hz:
+    label: 切り返しテンポ（Hz）
+    compare_mode: ratio_to_pro
+    min_ratio: 0.80
+    msg_low: "切り返しテンポがプロの{ratio_pct:.0f}%（自分 {mine:.2f}Hz / プロ {pro:.2f}Hz）。トップハンドの回内・回外を素早く"
+    msg_ok: "切り返しテンポは良好です（{mine:.2f}Hz / プロ {pro:.2f}Hz）"
+  avg_hand_spacing:
+    label: ハンドスペース（両手幅）
+    compare_mode: ratio_to_pro
+    min_ratio: 0.78
+    max_ratio: 1.30
+    msg_low: "両手の間隔がプロより狭い（プロの{ratio_pct:.0f}%）。ボトムハンドを少し下げてテコを効かせる"
+    msg_high: "両手の間隔がプロより広い（プロの{ratio_pct:.0f}%）。トップハンドを体から離して可動域を確保"
+    msg_ok: "ハンドスペースは適切な幅です（{mine:.2f} / プロ {pro:.2f}）"

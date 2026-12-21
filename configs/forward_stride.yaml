@@ -1,0 +1,42 @@
+technique: forward_stride
+label_ja: フォワードストライド
+required_angle: side
+description: 横（サジタル面）撮影のフォワードストライド動作評価ルール
+checks:
+  avg_knee_angle:
+    label: 膝屈曲角（平均）
+    compare_mode: delta_from_pro
+    warn_delta_deg: 10.0
+    crit_delta_deg: 18.0
+    msg_high: "プロより膝の曲げが{delta:.1f}°浅い（自分 {mine:.1f}° / プロ {pro:.1f}°）。腰を落として90〜105°の深い屈曲を維持"
+    msg_low: "プロより膝を{delta:.1f}°深く曲げすぎ（自分 {mine:.1f}° / プロ {pro:.1f}°）。伸び切り局面でしっかり蹴り切る"
+    msg_ok: "膝の屈曲角はプロに近く良好です（{mine:.1f}° / プロ {pro:.1f}°）"
+  avg_torso_lean_deg:
+    label: 上体前傾角（股関節ヒンジ）
+    compare_mode: delta_from_pro
+    warn_delta_deg: 8.0
+    crit_delta_deg: 15.0
+    msg_low: "上体がプロより{delta:.1f}°起きている（自分 {mine:.1f}° / プロ {pro:.1f}°）。股関節から前傾し頭を膝の上に乗せる"
+    msg_high: "上体がプロより{delta:.1f}°前傾しすぎ（自分 {mine:.1f}° / プロ {pro:.1f}°）。腰を丸めず胸を起こしたまま重心を低く"
+    msg_ok: "上体前傾角はプロとほぼ一致しています（{mine:.1f}° / プロ {pro:.1f}°）"
+  hip_vertical_std:
+    label: 重心上下動（ホッピング）
+    compare_mode: max_threshold
+    max_value: 0.055
+    crit_value: 0.085
+    msg_high: "重心の上下動が大きい（{mine:.3f}、目標 {target:.3f} 以下）。頭と腰の高さを一定に保ち水平方向へ推進する"
+    msg_ok: "重心の上下ブレが少なく安定した滑走です（{mine:.3f}）"
+  stride_symmetry_pct:
+    label: ストライド左右対称性
+    compare_mode: min_threshold
+    min_value: 88.0
+    crit_value: 78.0
+    msg_low: "左右ストライドの対称性が{mine:.1f}%（目標88%以上）。弱い側の蹴り出し伸展とリカバリーを揃える"
+    msg_ok: "左右のストライドバランスは良好です（{mine:.1f}%）"
+  avg_shin_angle_deg:
+    label: すねの傾き（前傾・エッジ角）
+    compare_mode: delta_from_pro
+    warn_delta_deg: 8.0
+    crit_delta_deg: 14.0
+    msg_low: "すねの前傾がプロより{delta:.1f}°浅い（自分 {mine:.1f}° / プロ {pro:.1f}°）。足首をしっかり背屈させる"
+    msg_ok: "すねの傾き（足首の背屈）は良好です（{mine:.1f}°）"
