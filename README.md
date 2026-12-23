@@ -1,3 +1,7 @@
+> **移行のお知らせ**
+> このリポジトリは統合モノレポ **[HockeyMotion](https://github.com/kentotanaka22209/HockeyMotion)** へ移行しました。
+> 本リポジトリおよび旧URLは当面残りますが、今後の更新・issue・新規利用はすべて **[HockeyMotion](https://github.com/kentotanaka22209/HockeyMotion)** をご利用ください（Web PWA: [kentotanaka22209.github.io/HockeyMotion](https://kentotanaka22209.github.io/HockeyMotion/) / iOS `.ipa`: GitHub Releases / 1セルColab同梱）。
+
 # Hockey & Inline Motion Analyzer
 
 氷上アイスホッケーおよびオフアイス（インラインスケート）の練習動画から、**骨格33点・スティック・パックの動きを自動抽出し、プロのお手本と視覚的・定量的に比較分析する**完全無料アプリケーションです。
